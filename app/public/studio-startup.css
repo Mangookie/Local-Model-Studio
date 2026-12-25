@@ -1,0 +1,58 @@
+/* A bounded entry gate: no account content is painted before the saved session is checked. */
+.studio-startup{display:none;position:fixed;inset:0;z-index:90;place-items:center;padding:24px;background:var(--bg,#211c19);color:var(--text,#f3e8de);overflow:auto}
+html[data-boot="recovering"] .studio-startup{display:grid}
+html[data-boot="recovering"] #login,html[data-boot="recovering"] #shell{visibility:hidden!important;pointer-events:none!important}
+.startup-body{width:min(100%,390px);padding:32px 24px;text-align:left;animation:studioStartIn .3s ease-out both}
+.startup-mark{width:72px;height:72px;display:grid;place-items:center;border:1px solid var(--border);border-radius:24px;background:var(--panel, #2d2521);margin-bottom:24px}
+.startup-label{font-size:11px;letter-spacing:.08em;font-weight:700;color:var(--muted)}
+.startup-body h1{font-size:clamp(25px,6vw,36px);line-height:1.13;margin:9px 0 12px;letter-spacing:-.03em}
+.startup-body p{color:var(--muted);font-size:14px;line-height:1.65;margin:0 0 22px}
+.startup-line{height:3px;background:var(--border);overflow:hidden;border-radius:4px;width:100%}
+.startup-line span{display:block;width:40%;height:100%;border-radius:4px;background:var(--accent);animation:studioBootSlide 1.15s ease-in-out infinite alternate}
+.startup-actions{display:none;flex-wrap:wrap;gap:8px;margin-top:12px}
+.studio-startup[data-state="error"] .startup-actions{display:flex}
+.studio-startup[data-state="error"] .startup-line{display:none}
+.studio-startup[data-state="error"] .startup-mark{border-color:var(--danger);background:var(--panel-2)}
+.startup-noscript{padding:18px;background:var(--panel);color:var(--danger)}
+@keyframes studioStartIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes studioBootSlide{from{transform:translateX(-10%)}to{transform:translateX(160%)}}
+.studio-toast{display:grid;grid-template-columns:34px minmax(0,1fr) 32px;gap:12px;align-items:start;max-width:min(440px,calc(100vw - 24px));padding:14px;background:var(--panel);color:var(--text)!important;border:1px solid var(--border);border-radius:16px}
+.studio-toast.error{border-color:var(--danger);color:var(--text)!important}
+.toast-marker{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--panel-2);color:var(--accent-2)}
+.studio-toast.error .toast-marker{color:var(--danger)}
+.toast-marker svg{width:20px;height:20px}
+.toast-copy{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.55}
+.toast-copy strong{font-size:13px;color:var(--text)}
+.toast-close{padding:0!important;min-width:32px;min-height:32px;height:32px;line-height:1;font-size:19px;border-radius:9px}
+.notice.error:not(:empty),#login-error:not(:empty){border-inline-start:3px solid var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--field));padding:10px 12px;border-radius:6px;line-height:1.5;margin:8px 0;color:var(--danger)}
+@media(max-width:420px){.startup-body{padding:16px 3px}.startup-actions button{width:100%}.studio-toast{right:12px;bottom:12px;grid-template-columns:30px minmax(0,1fr) 32px;gap:8px}}
+@media(prefers-reduced-motion:reduce){.startup-body,.startup-line span{animation:none!important}.startup-line span{width:100%}}
+html[data-boot="recovering"] body{overflow:hidden}
+
+.studio-toast-stack{position:fixed;right:22px;bottom:22px;display:grid;gap:8px;z-index:90;pointer-events:none;width:min(440px,calc(100vw - 24px))}
+.studio-toast-stack .studio-toast{position:relative;right:auto;bottom:auto;pointer-events:auto;width:100%}
+@media(max-width:420px){.studio-toast-stack{right:12px;bottom:12px}}
+/* Sidebar group disclosures: one set of page controls, with smooth height and
+   no duplicate navigation. Headers remain reachable when every group is closed. */
+.studio-sidebar #nav .studio-nav-group{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0;flex:none}
+.studio-sidebar #nav .studio-nav-group-toggle{min-width:0;width:100%;min-height:32px;display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;justify-content:flex-start;background:transparent;color:var(--muted);border:1px solid transparent;text-align:left;white-space:nowrap;box-shadow:none}
+.studio-sidebar #nav .studio-nav-group-toggle:not(:disabled):hover{background:var(--panel-2);color:var(--text);border-color:transparent;transform:none}
+.studio-sidebar #nav .studio-nav-group-toggle:focus-visible{outline-offset:-2px}
+.studio-nav-group-title{flex:none;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;line-height:1.4}
+.studio-nav-group-current{display:none;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;letter-spacing:normal;color:var(--accent);font-weight:550;text-transform:none}
+.studio-nav-group-chevron{width:14px;height:14px;flex:none;margin-inline-start:auto;opacity:.72;transition:transform 260ms cubic-bezier(.2,.8,.24,1),opacity 160ms ease}
+.studio-nav-group-toggle:hover .studio-nav-group-chevron{opacity:1}
+.studio-nav-group.is-collapsed .studio-nav-group-chevron{transform:rotate(-90deg)}
+.studio-nav-group.is-collapsed.contains-current-page .studio-nav-group-toggle{background:var(--nav-active);color:var(--text)}
+/* Collapsed headers show only the group name; active-page text remains available via the header tooltip and accessible label. */
+.studio-nav-group-panel{display:grid;grid-template-rows:1fr;min-width:0;min-height:0;overflow:hidden;visibility:visible;opacity:1;transition:grid-template-rows 280ms cubic-bezier(.2,.8,.24,1),opacity 190ms ease,visibility 0s linear}
+.studio-nav-group.is-collapsed .studio-nav-group-panel{grid-template-rows:0fr;opacity:0;visibility:hidden;pointer-events:none;transition-delay:0s,0s,280ms}
+.studio-nav-group-links{min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:3px}
+.studio-nav-group-links button:focus-visible{outline-offset:-3px}
+@media(max-width:760px){
+ .studio-sidebar #nav .studio-nav-group{grid-template-columns:minmax(0,1fr);gap:4px}
+ .studio-sidebar #nav .studio-nav-group-toggle{min-height:44px;padding:8px 9px}
+ .studio-nav-group-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-content:start}
+}
+@media(max-width:350px){.studio-nav-group-links{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.studio-nav-group-panel,.studio-nav-group-chevron{transition:none!important}}

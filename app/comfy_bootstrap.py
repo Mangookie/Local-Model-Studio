@@ -1,0 +1,15 @@
+import sys
+import runpy
+from pathlib import Path
+
+# Preload native media and numeric libraries before CUDA initialization.
+# The portable Windows runtime can otherwise fail to initialize their DLLs.
+import av
+import scipy.stats
+
+root = Path(__file__).resolve().parent.parent
+comfy = root / "tools" / "ComfyUI_windows_portable" / "ComfyUI"
+main = comfy / "main.py"
+sys.path.insert(0, str(comfy))
+sys.argv[0] = str(main)
+runpy.run_path(str(main), run_name="__main__")

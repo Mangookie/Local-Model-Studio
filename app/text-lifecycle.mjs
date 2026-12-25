@@ -1,0 +1,46 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {setTimeout as wait} from 'node:timers/promises';
+
+export function createTextLifecycle({root,base='http://127.0.0.1:11434',launch=spawn,fetcher=fetch,timeoutMs=120000,pollMs=1000}) {
+  let owned=null,starting=null;
+  async function ready(signal){
+    try{
+      const response=await fetcher(base+'/api/tags',{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(2000)]):AbortSignal.timeout(2000)});
+      return response.ok&&Array.isArray((await response.json()).models);
+    }catch{signal?.throwIfAborted();return false}
+  }
+  async function release(){
+    const child=owned;if(!child)return false;
+    if(child.exitCode===null&&child.signalCode===null&&!child.failed){
+      child.kill();await Promise.race([child.exited,wait(5000,undefined,{ref:false})]);
+    }
+    if(child.exitCode===null&&child.signalCode===null&&!child.failed)throw Error('Ollama worker did not stop');
+    if(owned===child)owned=null;return true;
+  }
+  async function start(signal){
+    signal?.throwIfAborted();if(await ready(signal))return;
+    if(owned)await release();
+    const executable=path.join(root,'tools','ollama','ollama.exe');await fs.access(executable);
+    await fs.mkdir(path.join(root,'logs'),{recursive:true});
+    const stdout=await fs.open(path.join(root,'logs','ollama.log'),'a');let stderr;
+    try{
+      stderr=await fs.open(path.join(root,'logs','ollama.error.log'),'a');
+      signal?.throwIfAborted();
+      const child=launch(executable,['serve'],{cwd:root,windowsHide:true,stdio:['ignore',stdout.fd,stderr.fd],env:{...process.env,OLLAMA_HOST:'127.0.0.1:11434',OLLAMA_MODELS:path.join(root,'models','ollama'),OLLAMA_NO_CLOUD:'1',OLLAMA_MAX_LOADED_MODELS:'1',OLLAMA_NUM_PARALLEL:'1',OLLAMA_CONTEXT_LENGTH:'2048',OLLAMA_KEEP_ALIVE:'0',CUDA_VISIBLE_DEVICES:'-1'}});
+      owned=child;child.exited=new Promise(resolve=>{child.once('exit',resolve);child.once('error',()=>{child.failed=true;resolve()})});
+    }finally{await stdout.close();await stderr?.close()}
+    const deadline=Date.now()+timeoutMs;
+    try{
+      while(Date.now()<deadline){
+        signal?.throwIfAborted();
+        if(owned?.failed||owned?.exitCode!==null||owned?.signalCode!==null)throw Error('Ollama did not start');
+        if(await ready(signal))return;
+        await wait(pollMs,undefined,{signal});
+      }
+      throw Error('Ollama startup timed out');
+    }catch(error){await release();throw error}
+  }
+  return {ensure(signal){if(!starting)starting=start(signal).finally(()=>{starting=null});return starting;},release,get pid(){return owned?.pid??null}};
+}

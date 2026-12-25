@@ -1,0 +1,560 @@
+/* Studio motion: soft, event-driven feedback, without reorganizing any controls.
+   Load after all feature stylesheets. No extra permanent animation loops. */
+:root {
+  --studio-motion-ease: cubic-bezier(.20,.80,.24,1);
+  --studio-motion-release: cubic-bezier(.18,.84,.28,1);
+  --studio-motion-fast: 145ms;
+  --studio-motion-normal: 215ms;
+  --studio-motion-arrive: 290ms;
+  --studio-motion-rim: color-mix(in srgb,var(--accent,#cba6ed) 55%,transparent);
+  --studio-motion-tint: color-mix(in srgb,var(--accent,#cba6ed) 12%,transparent);
+  --studio-motion-shadow: color-mix(in srgb,var(--accent,#cba6ed) 16%,transparent);
+}
+
+/* Existing JS adds these classes only on navigation, new messages and scroll reveals. */
+.workspace.page-arrive {
+  animation: studioMotionPage var(--studio-motion-arrive) var(--studio-motion-ease) both;
+}
+.studio-scroll-arrive {
+  animation: studioMotionReveal 390ms var(--studio-motion-ease) both;
+}
+.message-arrival {
+  animation: studioMotionMessage 300ms var(--studio-motion-release) both;
+}
+@keyframes studioMotionPage {
+  from { opacity:.83; transform:translateY(6px); }
+  to { opacity:1; transform:none; }
+}
+@keyframes studioMotionReveal {
+  from { opacity:.78; transform:translateY(8px); }
+  to { opacity:1; transform:none; }
+}
+@keyframes studioMotionMessage {
+  from { opacity:.77; transform:translateY(7px); }
+  to { opacity:1; transform:none; }
+}
+
+/* Popovers and dialogs: preserve geometry and maximum heights of all lists. */
+.theme-menu:not(.hidden) {
+  transform-origin:top right;
+  animation:studioMotionPopover 240ms var(--studio-motion-release) both;
+}
+.theme-trigger .theme-chevron {transition:transform 220ms var(--studio-motion-ease);}
+.theme-trigger[aria-expanded="true"] .theme-chevron {transform:rotate(180deg);}
+.chat-model-dialog[open],
+.chat-action-dialog[open],
+.secret-vault-dialog[open],
+.fb-dialog[open],
+.lh-dialog[open] {
+  animation:studioMotionDialog 280ms var(--studio-motion-release) both;
+}
+.chat-history-dialog[open] {
+  animation:studioMotionDrawer 310ms var(--studio-motion-ease) both;
+}
+.chat-model-dialog[open]::backdrop,
+.chat-action-dialog[open]::backdrop,
+.chat-history-dialog[open]::backdrop,
+.secret-vault-dialog[open]::backdrop,
+.fb-dialog[open]::backdrop,
+.lh-dialog[open]::backdrop {
+  animation:studioMotionShade 200ms ease-out both;
+}
+.confirm-card,.toast {
+  animation:studioMotionPopup 260ms var(--studio-motion-release) both;
+}
+@keyframes studioMotionPopover {
+  from {opacity:0;transform:translateY(-5px) scale(.98);}
+  to {opacity:1;transform:none;}
+}
+@keyframes studioMotionDialog {
+  from {opacity:.72;transform:translateY(9px) scale(.985);}
+  to {opacity:1;transform:none;}
+}
+@keyframes studioMotionDrawer {
+  from {opacity:.78;transform:translateX(-22px);}
+  to {opacity:1;transform:none;}
+}
+@keyframes studioMotionShade {
+  from {opacity:0;}
+  to {opacity:1;}
+}
+@keyframes studioMotionPopup {
+  from {opacity:0;transform:translateY(7px) scale(.985);}
+  to {opacity:1;transform:none;}
+}
+
+/* One press vocabulary across subsystems. Keep model options, narrow navigation
+   and history rows fixed in-place, even at their smallest mobile width. */
+button:not(:disabled),
+a.download-result,
+a.chart-button {
+  transition-property:background-color,border-color,color,box-shadow,opacity,transform;
+  transition-duration:var(--studio-motion-normal),var(--studio-motion-normal),
+    var(--studio-motion-normal),var(--studio-motion-normal),var(--studio-motion-fast),170ms;
+  transition-timing-function:var(--studio-motion-ease);
+  -webkit-tap-highlight-color:transparent;
+}
+button:not(:disabled):active:not(.chat-model-option):not(.history-item):not(.history-row-menu):not(.px-project-item):not(.px-tree-row):not(.px-sidebar-project-row):not([data-page]) {
+  transform:scale(.977);
+  transition-duration:85ms;
+}
+button:not(:disabled):active:is(.chat-model-option,.history-item,.history-row-menu,.px-project-item,.px-tree-row,.px-sidebar-project-row,[data-page]) {
+  transform:none;
+  transition-duration:90ms;
+  box-shadow:inset 0 0 0 1px var(--studio-motion-rim);
+}
+button:not(:disabled):active:not(.danger):not(.stop-button):not([data-transfer-state="pending"]) {
+  opacity:.89;
+}
+button:focus-visible,
+a.download-result:focus-visible,
+a.chart-button:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+
+/* Static surface color changes are only animated during direct interaction.
+   No card translation: scroll lists, grids and pointer hit boxes stay stable. */
+:is(.history-row,.quick-tile,.model-card,.px-file-row,.px-project-row,.fv-file,.lh-hook-card,.workflow-priority,.workflow-tab,.reasoning-toggle,.agent-switch,.secret-vault-option,.guide-chapter-link,.chart-button) {
+  transition:background-color var(--studio-motion-normal) var(--studio-motion-ease),
+    border-color var(--studio-motion-normal) var(--studio-motion-ease),
+    box-shadow var(--studio-motion-normal) var(--studio-motion-ease),
+    color var(--studio-motion-fast) ease;
+}
+:is(.chat-composer,.login-key-field,.history-search,.guide-searchbar,.fv-search,.px-search) {
+  transition:border-color var(--studio-motion-normal) var(--studio-motion-ease),
+    box-shadow var(--studio-motion-normal) var(--studio-motion-ease),
+    background-color var(--studio-motion-normal) var(--studio-motion-ease);
+}
+:is(.chat-composer,.login-key-field,.guide-searchbar,.fv-search,.px-search):focus-within {
+  box-shadow:0 0 0 3px var(--studio-motion-shadow);
+}
+:is(input,textarea,select):not(.secret-pin-input) {
+  transition:border-color var(--studio-motion-normal) var(--studio-motion-ease),
+    box-shadow var(--studio-motion-normal) var(--studio-motion-ease),
+    background-color var(--studio-motion-normal) var(--studio-motion-ease),
+    color var(--studio-motion-fast) ease;
+}
+
+/* Small, intentional icon motions on a fine pointer. No sticky hover on touch. */
+@media(hover:hover) and (pointer:fine) {
+  button:not(:disabled):not(.danger):not(.stop-button):not(.chat-model-option):hover {
+    border-color:var(--studio-motion-rim);
+  }
+  :is(.quick-tile,.model-card,.px-file-row,.fv-file,.lh-hook-card,.workflow-priority,.agent-switch,.secret-vault-option):hover {
+    border-color:var(--studio-motion-rim);
+  }
+  :is(.history-row,.px-project-row):hover {
+    background-color:var(--studio-motion-tint);
+  }
+  .quick-tile .tile-icon,
+  .quick-tile .tile-bottom svg,
+  .workflow-tab .line-icon,
+  .header-actions button:not([data-transfer-state])>.line-icon,
+  .chat-toolbar-actions button:not([data-transfer-state])>.line-icon,
+  .send-button:not([data-transfer-state])>.line-icon,
+  #nav button .nav-icon {
+    transition:transform 220ms var(--studio-motion-release),opacity 180ms ease;
+    transform-origin:center;
+  }
+  .quick-tile:hover .tile-icon {transform:scale(1.055);}
+  .quick-tile:hover .tile-bottom svg {transform:translateX(3px);}
+  .workflow-tab:not(:disabled):hover .line-icon,
+  .header-actions button:not(:disabled):not([data-transfer-state]):hover>.line-icon,
+  .chat-toolbar-actions button:not(:disabled):not([data-transfer-state]):hover>.line-icon,
+  #nav button:not(:disabled):hover .nav-icon {transform:translateY(-1px) scale(1.055);}
+  .send-button:not(:disabled):not([data-transfer-state]):hover>.line-icon {transform:translateY(-2px);}
+}
+@media (max-width:760px) {
+  .workspace.page-arrive {animation-duration:230ms;}
+  .studio-scroll-arrive {animation-duration:280ms;}
+  .chat-model-dialog[open],.chat-action-dialog[open],.fb-dialog[open],.lh-dialog[open] {animation-duration:230ms;}
+}
+
+/* Honor OS accessibility as well as the app's own motion preference. Neither
+   the secret PIN nor any transfer completion state is altered here. */
+@media(prefers-reduced-motion:reduce) {
+  .workspace.page-arrive,.studio-scroll-arrive,.message-arrival,
+  .theme-menu:not(.hidden),.chat-model-dialog[open],.chat-action-dialog[open],
+  .secret-vault-dialog[open],.fb-dialog[open],.lh-dialog[open],.chat-history-dialog[open],
+  .confirm-card,.toast {animation:none!important;transform:none!important;}
+  button:not(:disabled):active:not(.chat-model-option):not(.history-item):not(.history-row-menu):not(.px-project-item):not(.px-tree-row):not(.px-sidebar-project-row):not([data-page]) {transform:none!important;}
+  .theme-trigger .theme-chevron,#nav .nav-icon,.quick-tile .tile-icon,.quick-tile .tile-bottom svg {transition:none!important;}
+}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) :is(.workspace.page-arrive,.studio-scroll-arrive,.message-arrival,.theme-menu,.chat-model-dialog,.chat-action-dialog,.secret-vault-dialog,.fb-dialog,.lh-dialog,.chat-history-dialog,.confirm-card,.toast) {
+  animation:none!important;transform:none!important;
+}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) :is(button,input,textarea,select,.theme-chevron,.nav-icon,.tile-icon,.tile-bottom svg,.chat-composer,.login-key-field,.history-row,.px-file-row,.px-project-row,.fv-file,.lh-hook-card,.workflow-priority,.workflow-tab,.reasoning-toggle,.agent-switch,.secret-vault-option,.guide-chapter-link,.chart-button) {
+  transition:none!important;
+}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) button:not(:disabled):active:not(.chat-model-option):not(.history-item):not(.history-row-menu):not(.px-project-item):not(.px-tree-row):not(.px-sidebar-project-row):not([data-page]) {transform:none!important;}
+
+/* Motion system v2: distinct page events, navigation, mode changes and results.
+   Root entrances avoid frequently refreshed job/process rows and chart paths.
+   The home globe and login/PIN behavior are intentionally outside this layer. */
+:root {
+  --studio-motion-panel:360ms;
+  --studio-motion-secondary:440ms;
+  --studio-motion-strong:cubic-bezier(.16,1,.30,1);
+  --studio-motion-lift:color-mix(in srgb,var(--accent,#cba6ed) 24%,transparent);
+  --studio-motion-soft-rim:color-mix(in srgb,var(--accent,#cba6ed) 65%,transparent);
+}
+@keyframes studioMotionHero {
+  from {opacity:.55;transform:translateY(12px);}
+  to {opacity:1;transform:none;}
+}
+@keyframes studioMotionPanel {
+  from {opacity:.48;transform:translateY(12px);}
+  to {opacity:1;transform:none;}
+}
+@keyframes studioMotionDetail {
+  from {opacity:.55;transform:translateY(6px);}
+  to {opacity:1;transform:none;}
+}
+@keyframes studioMotionIcon {
+  0% {transform:scale(.88) translateY(3px);opacity:.65;}
+  65% {transform:scale(1.055);opacity:1;}
+  100% {transform:none;opacity:1;}
+}
+@keyframes studioMotionNavRail {
+  0% {transform:scaleY(.28);opacity:.38;}
+  60% {transform:scaleY(1.08);opacity:1;}
+  100% {transform:none;opacity:1;}
+}
+@keyframes studioMotionResult {
+  0% {opacity:.35;transform:translateY(9px) scale(.99);}
+  100% {opacity:1;transform:none;}
+}
+
+/* First-screen arrivals. Each selector points to an actual stable render
+   container, not every child or the content of a frequently rebuilt list. */
+#workspace .hero-intro,
+#workspace .creative-hero-copy,
+#workspace .agent-hero,
+#workspace .workflow-hero,
+#workspace .catalog-hero,
+#workspace .px-hero,
+#workspace .lh-hero,
+#workspace .fv-hero,
+#workspace .chart-intro,
+#workspace .guide-hero,
+#workspace .queue-top {
+  animation:studioMotionHero var(--studio-motion-secondary) var(--studio-motion-strong) both;
+}
+#workspace :is(.quick-grid,.assistant-grid,.creative-columns,.agent-columns,.workflow-columns,.guide-grid,.premium-model-grid,.px-tabs,.px-grid,.px-knowledge-grid,.lh-hooks,.fv-summary,.chart-editor) {
+  animation:studioMotionPanel var(--studio-motion-panel) var(--studio-motion-strong) 55ms both;
+}
+/* Individual split panels arrive a little apart, unless they already have
+   dedicated scroll-reveal animation. The home sphere is not selected. */
+#workspace :is(.agent-compose,.workflow-config,.creative-composer,.fv-panel,.px-grid>.px-panel,.lh-panel):not(.studio-scroll-arrive) {
+  animation:studioMotionDetail 340ms var(--studio-motion-strong) 65ms both;
+}
+#workspace :is(.agent-results,.workflow-result,.creative-stage,.px-grid>.px-panel:nth-child(2),.fv-panel:nth-child(2),.lh-panel:nth-child(2)):not(.studio-scroll-arrive) {
+  animation:studioMotionDetail 390ms var(--studio-motion-strong) 115ms both;
+}
+#workspace :is(.catalog-filters,.catalog-focus,.guide-searchbar,.files-tabs,.process-toolbar,.px-toolbar,.chart-studio-actions) {
+  animation:studioMotionDetail 350ms var(--studio-motion-strong) 70ms both;
+}
+#workspace .creative-hero-icon>.line-icon,
+#workspace .agent-brand>.line-icon,
+#workspace .workflow-mark>.line-icon,
+#workspace .fv-hero-mark>.fv-icon {
+  animation:studioMotionIcon 470ms var(--studio-motion-strong) 100ms both;
+}
+#workspace .studio-scroll-arrive {
+  /* Existing IntersectionObserver triggers one reveal and then unobserves. */
+  animation:studioMotionReveal 420ms var(--studio-motion-strong) both;
+}
+
+/* Transient results. The creative status is explicit (setStage in app.js).
+   No animation on live queue entries, individual chart lines or slider draws. */
+.creative-stage,
+.creative-state-badge,
+.creative-state-badge::before,
+.creative-placeholder-icon {
+  transition:background-color 260ms ease,border-color 260ms ease,color 210ms ease,opacity 210ms ease;
+}
+.creative-stage[data-state="working"] .creative-placeholder-icon,
+.creative-stage[data-state="error"] .creative-placeholder-icon {
+  animation:studioMotionIcon 440ms var(--studio-motion-strong) both;
+}
+.creative-stage[data-state="working"] .creative-state-badge {
+  border-color:var(--studio-motion-soft-rim);
+  background-color:var(--studio-motion-tint);
+}
+.creative-stage[data-state="done"] .creative-result {
+  animation:studioMotionResult 460ms var(--studio-motion-strong) both;
+}
+.creative-stage[data-state="done"] .creative-state-badge::before {
+  animation:studioMotionIcon 440ms var(--studio-motion-strong) both;
+}
+.creative-viewer[open] {
+  animation:studioMotionDialog 300ms var(--studio-motion-release) both;
+}
+.creative-viewer[open]::backdrop {
+  animation:studioMotionShade 250ms ease-out both;
+}
+.creative-strength:not(.hidden),
+.file-source-selected:not(.hidden),
+.attachment-preview:not(.hidden)>.chat-attachment-chip,
+.message-arrival .chat-saved-attachment,
+.chat-empty,
+.px-project-menu,
+.px-binary-view,
+.px-preview,
+.lh-article-form:not([hidden]),
+.lh-form:not([hidden]),
+.fv-upload-result,
+.fv-cat-form:not(.fv-hidden),
+.chart-data:not(.hidden) {
+  animation:studioMotionDetail 310ms var(--studio-motion-strong) both;
+}
+/* Filter results are explicit user actions. Limit stagger to the first few
+   cards, so large folders/select lists do not get hundreds of animations. */
+.fv-list>.fv-file:nth-child(-n+5),
+.lh-results>.lh-result:nth-child(-n+5),
+.px-project-list .px-project-row:nth-child(-n+4) {
+  animation:studioMotionDetail 285ms var(--studio-motion-strong) both;
+}
+.fv-list>.fv-file:nth-child(2),
+.lh-results>.lh-result:nth-child(2),
+.px-project-list .px-project-row:nth-child(2) {animation-delay:25ms;}
+.fv-list>.fv-file:nth-child(3),
+.lh-results>.lh-result:nth-child(3),
+.px-project-list .px-project-row:nth-child(3) {animation-delay:55ms;}
+.fv-list>.fv-file:nth-child(4),
+.lh-results>.lh-result:nth-child(4),
+.px-project-list .px-project-row:nth-child(4) {animation-delay:85ms;}
+.fv-list>.fv-file:nth-child(5),
+.lh-results>.lh-result:nth-child(5) {animation-delay:110ms;}
+
+@keyframes studioMotionMarker {from {opacity:.52;} to {opacity:1;}}
+
+/* Navigation, tabs and controls: a more visible but stationary selected state.
+   Existing symbols never change outer cell sizes. */
+#nav button[aria-current="page"]::before {
+  transform-origin:center;
+  animation:studioMotionNavRail 300ms var(--studio-motion-strong) both;
+}
+#nav button[aria-current="page"] .nav-icon {
+  animation:studioMotionIcon 350ms var(--studio-motion-strong) both;
+}
+#nav button,
+.history-row,
+.px-project-row,
+.px-tree-row,
+.fb-folder-button,
+.fb-entry-action,
+.job-row,
+.process-table tbody tr,
+.fv-file,
+.lh-hook-card,
+.lh-result,
+.chart-stat {
+  transition:background-color 210ms var(--studio-motion-ease),
+    border-color 210ms var(--studio-motion-ease),
+    box-shadow 210ms var(--studio-motion-ease),color 170ms ease;
+}
+:is(.workflow-tab,.catalog-focus-button,.px-tab,.lh-mode-button,.fv-chip,.fv-type,.files-tabs button,.tabs button,.chart-legend button,.chat-work-mode,.reasoning-toggle,.agent-switch,.creative-option,.chart-auto) {
+  transition:background-color 235ms var(--studio-motion-ease),
+    color 200ms var(--studio-motion-ease),border-color 235ms var(--studio-motion-ease),
+    box-shadow 235ms var(--studio-motion-ease),opacity 170ms ease,transform 170ms var(--studio-motion-ease);
+}
+:is(.workflow-tab,.catalog-focus-button,.px-tab,.lh-mode-button,.fv-chip,.fv-type,.chart-legend button,.chart-auto,.agent-switch,.reasoning-toggle,.creative-option):is([aria-selected="true"],[aria-pressed="true"],.active,.is-active,:has(input:checked)) {
+  box-shadow:inset 0 0 0 1px var(--studio-motion-soft-rim);
+}
+:is(.workflow-tab,.catalog-focus-button,.px-tab,.lh-mode-button,.fv-chip,.fv-type,.chart-legend button,.chart-auto,.agent-switch,.reasoning-toggle,.creative-option):active {
+  opacity:.86;
+}
+.px-tree-folder[aria-expanded="true"] .px-tree-arrow {
+  /* Fade the marker without replacing its expanded rotation. */
+  animation:studioMotionMarker 240ms var(--studio-motion-strong) both;
+}
+:is(.px-link-box,.px-semantic,.px-trash)[open]>:not(summary):not([hidden]) {
+  animation:studioMotionDetail 260ms var(--studio-motion-strong) both;
+}
+:is(.px-link-box,.px-semantic,.px-trash)>summary {
+  transition:background-color 200ms ease,color 170ms ease;
+}
+:is(.px-link-box,.px-semantic,.px-trash)>summary:active {
+  color:var(--accent);
+}
+
+/* Slightly more pronounced compression and rebound. Root's pointer-origin
+   ink pulse remains separate; no pseudo-element or pointer tracking here. */
+#shell button:not(:disabled):active:not(.chat-model-option):not(.history-item):not(.history-row-menu):not(.px-project-item):not(.px-tree-row):not(.px-sidebar-project-row):not([data-page]):not(.secret-vault-option):not([id="secret-panel-button"]) {
+  transform:scale(.962);
+  transition-duration:80ms;
+}
+#shell button:not(:disabled):not(.danger):not(.stop-button):not(.chat-model-option):not(.secret-vault-option):not([data-transfer-state]):active {
+  box-shadow:inset 0 0 0 1px var(--studio-motion-soft-rim),inset 0 -3px 8px var(--studio-motion-shadow);
+}
+#shell :is(.chat-model-option,.history-item,.history-row-menu,.px-project-item,.px-tree-row,.px-sidebar-project-row,#nav button):active {
+  transform:none;
+  box-shadow:inset 0 0 0 1px var(--studio-motion-soft-rim);
+}
+#shell :is(.fv-drop,.file-source,.chat-composer,.px-upload-panel) {
+  transition:background-color 220ms var(--studio-motion-ease),
+    border-color 220ms var(--studio-motion-ease),box-shadow 220ms var(--studio-motion-ease);
+}
+#shell :is(.fv-drop.fv-dragging,.attachment-dragging) {
+  box-shadow:inset 0 0 0 2px var(--studio-motion-soft-rim),0 0 0 4px var(--studio-motion-shadow);
+}
+#shell :is(.fv-drop.fv-dragging,.attachment-dragging) :is(.fv-drop-icon,.line-icon) {
+  animation:studioMotionIcon 360ms var(--studio-motion-strong) both;
+}
+#shell :is(.checklist-row,.chart-slider,.chart-auto,.creative-option,.reasoning-toggle) input:is([type="checkbox"],[type="range"]) {
+  accent-color:var(--accent);
+}
+#shell :is(.chart-slider,.creative-strength) input[type="range"]:active {
+  cursor:grabbing;
+}
+#shell :is(.checklist-row,.chart-auto,.creative-option,.reasoning-toggle) input[type="checkbox"]:active {
+  transform:scale(.9);
+}
+#shell :is(.checklist-row,.chart-auto,.creative-option,.reasoning-toggle) input[type="checkbox"] {
+  transition:transform 150ms var(--studio-motion-release),accent-color 200ms ease;
+}
+#shell .checklist-row.checked {
+  background-color:var(--studio-motion-tint);
+  transition:background-color 210ms ease,color 210ms ease;
+}
+
+/* Queue and resource status: finite interpolation on actual data changes.
+   Never animate old job cards or process rows after each polling refresh. */
+.metric .meter>div {
+  transition:width 450ms var(--studio-motion-ease),background-color 280ms ease;
+}
+.status-chip,.connection-box,.status-chip i,.connection-box i,
+.job-row .badge,.creative-state-badge,.workflow-step-number {
+  transition:background-color 240ms ease,border-color 240ms ease,color 240ms ease,box-shadow 240ms ease;
+}
+.job-row>button,.process-table button,.queue-back {
+  transition:background-color 210ms var(--studio-motion-ease),border-color 210ms var(--studio-motion-ease),color 180ms ease,transform 170ms var(--studio-motion-ease);
+}
+.workflow-step,.agent-trace-row {
+  transition:background-color 210ms ease,border-color 210ms ease,color 180ms ease;
+}
+
+/* Fine pointer polish across all tools. No sticky hover on mobile, no
+   position change in virtual lists or data-heavy cards. */
+@media(hover:hover) and (pointer:fine) {
+  #shell :is(.primary-action,.creative-run,.workflow-run,.agent-run,.px-primary,.lh-primary,.fv-primary,.send-button):hover:not(:disabled) {
+    box-shadow:0 6px 20px -9px var(--studio-motion-lift),inset 0 0 0 1px var(--studio-motion-soft-rim);
+  }
+  #shell :is(.fb-folder-button,.px-file-button,.px-tree-row,.px-project-row,.fv-file,.fv-category-row,.lh-result,.lh-hook-card,.job-row,.process-table tbody tr,.chart-stat,.guide-chapter-link):hover {
+    background-color:var(--studio-motion-tint);
+  }
+  #shell :is(.fv-file-icon,.px-project-icon,.px-file-icon,.lh-hook-icon,.workflow-mark,.creative-hero-icon,.fb-entry-action .line-icon,.chart-button .line-icon) {
+    transition:transform 230ms var(--studio-motion-release),color 200ms ease;
+  }
+  #shell :is(.fv-file:hover .fv-file-icon,.px-project-row:hover .px-project-icon,.px-file-row:hover .px-file-icon,.lh-hook-card:hover .lh-hook-icon,.creative-hero:hover .creative-hero-icon,.workflow-hero:hover .workflow-mark,.fb-entry-action:hover .line-icon,.chart-button:hover .line-icon) {
+    transform:translateY(-2px) scale(1.055);
+  }
+  #shell :is(.chart-slider,.chart-auto,.creative-option,.reasoning-toggle,.checklist-row):hover {
+    color:var(--text);
+  }
+}
+
+/* Uniform bounded timing on small screens; avoid extra animation of deep or
+   long lists even during touch interactions. Existing no-motion preference
+   still disables every animation/transition, including all new selectors. */
+@media(max-width:760px) {
+  :root {--studio-motion-panel:280ms;--studio-motion-secondary:340ms;}
+  #workspace :is(.agent-result,.workflow-result,.creative-stage,.px-grid>.px-panel:nth-child(2),.fv-panel:nth-child(2),.lh-panel:nth-child(2)):not(.studio-scroll-arrive) {animation-delay:65ms;animation-duration:300ms;}
+  .fv-list>.fv-file:nth-child(5),.lh-results>.lh-result:nth-child(5) {animation-delay:50ms;}
+}
+@media(prefers-reduced-motion:reduce) {
+  #shell button:not(:disabled):active,#shell input[type="checkbox"]:active {transform:none!important;}
+  #shell *,#shell *::before,#shell *::after {animation:none!important;transition:none!important;}
+}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) #shell *,
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) #shell *::before,
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) #shell *::after {
+  animation:none!important;transition:none!important;
+}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) #shell button:not(:disabled):active,
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) #shell input[type="checkbox"]:active {
+  transform:none!important;
+}
+
+/* The secret-data dialog reuses chat-model-dialog, whose model-list sheet
+   intentionally has a tall fixed height. This compact form must instead fit
+   its contents; constrained screens scroll within the safe viewport. */
+.chat-model-dialog[open]:is(.secret-vault-dialog,.project-open-dialog) {
+  width:min(460px,calc(100vw - 24px));
+  height:fit-content;
+  block-size:fit-content;
+  min-height:0;
+  min-block-size:0;
+  max-height:calc(100vh - 24px);
+  max-block-size:calc(100vh - 24px);
+  max-height:calc(100dvh - 24px);
+  max-block-size:calc(100dvh - 24px);
+  flex-direction:column;
+  align-content:start;
+  align-items:stretch;
+  justify-content:flex-start;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+.chat-model-dialog[open]:is(.secret-vault-dialog,.project-open-dialog)>* {
+  flex:0 0 auto;
+  min-width:0;
+}
+.chat-model-dialog.project-open-dialog[open] {width:min(500px,calc(100vw - 24px));}
+.secret-vault-dialog .secret-vault-options {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  margin-block:3px;
+  min-width:0;
+}
+.secret-vault-dialog .secret-vault-option {
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media(max-width:350px) {
+  .secret-vault-dialog .secret-vault-options {grid-template-columns:1fr;}
+  .secret-vault-dialog .secret-vault-option {min-height:0;}
+}
+@media(max-height:500px) and (orientation:landscape) {
+  .chat-model-dialog[open]:is(.secret-vault-dialog,.project-open-dialog) {max-height:calc(100dvh - 16px);max-block-size:calc(100dvh - 16px);}
+}
+.voice-recorder{display:grid;gap:12px;padding:15px 16px;border:1px solid var(--border,#5a4540);border-radius:16px;background:color-mix(in srgb,var(--accent,#cba6ed) 6%,transparent);min-width:0}
+.voice-recorder-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}.voice-recorder-head>div{display:grid;gap:4px;min-width:0}.voice-recorder-head small,.voice-recorder-note{font-size:.77rem;line-height:1.45;color:var(--muted,#b9a7a5)}.voice-recorder-note{margin:0;min-height:1.45em}.voice-recorder-time{font-variant-numeric:tabular-nums;letter-spacing:.07em;color:var(--accent,#cba6ed);white-space:nowrap}.voice-recorder-meter{display:flex;align-items:center;justify-content:center;gap:4px;height:40px;overflow:hidden}.voice-recorder-meter i{width:3px;flex:0 1 4px;height:36px;border-radius:4px;background:var(--accent,#cba6ed);transform:scaleY(var(--level,.12));transition:transform 100ms linear,opacity 180ms;opacity:.38}.voice-recorder[data-recording=true] .voice-recorder-meter i{opacity:1}.voice-recorder[data-recording=true] .voice-recorder-time{color:var(--danger,#f28f86)}
+.voice-recorder-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.voice-recorder-controls button{min-height:44px;max-width:100%;white-space:normal}.voice-recorder-start{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px}.voice-recorder-start svg{width:18px;height:18px;flex:none}.voice-recorder-preview{width:100%;max-width:100%;height:44px;min-width:0}.voice-recorder-stop{border-color:var(--danger,#f28f86)!important}.voice-recorder .hidden{display:none!important}
+@media(prefers-reduced-motion:reduce){.voice-recorder-meter i{transition:none}}@media(max-width:420px){.voice-recorder{padding:12px}.voice-recorder-controls button{flex:1 1 100%}}
+
+.task-history-selection{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 10px}
+.task-history-checkbox{width:18px;height:18px;min-width:18px;accent-color:var(--accent);cursor:pointer;flex:none;margin:0 6px 0 0}.task-history-checkbox:disabled{opacity:.35;cursor:not-allowed}
+.task-resume-row:has(.task-history-checkbox){grid-template-columns:24px minmax(0,1fr) auto;align-items:center}
+.task-resume-row:has(.task-history-checkbox:checked){outline:1px solid var(--accent);outline-offset:-1px}
+@media(max-width:480px){.task-history-selection button{min-height:44px}.task-resume-row:has(.task-history-checkbox){grid-template-columns:24px minmax(0,1fr);gap:8px}.task-resume-row:has(.task-history-checkbox)>.row{grid-column:2;justify-content:flex-start}.task-resume-row:has(.task-history-checkbox)>button{grid-column:2}}
+
+/* Customizable native select: same form/keyboard/touch semantics, themed top-layer picker.
+   Older browsers and forced-colors retain the platform-native control. */
+@supports (appearance:base-select) and selector(::picker(select)) {
+ @media (forced-colors:none) {
+  select:not([multiple]):is(:not([size]),[size="1"]),
+  select:not([multiple]):is(:not([size]),[size="1"])::picker(select){appearance:base-select}
+  select:not([multiple]):is(:not([size]),[size="1"]){column-gap:9px;justify-content:space-between;align-items:center;cursor:pointer;min-inline-size:0}
+  select:not([multiple]):is(:not([size]),[size="1"]):disabled{cursor:not-allowed}
+  select:not([multiple]):is(:not([size]),[size="1"])::picker-icon{content:"";flex:none;width:8px;height:8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);opacity:.8;margin-inline:5px 2px;transition:transform 190ms cubic-bezier(.22,1,.36,1),opacity 150ms ease}
+  select:not([multiple]):is(:not([size]),[size="1"]):open::picker-icon{transform:translateY(2px) rotate(225deg);opacity:1;color:var(--accent)}
+  select:not([multiple]):is(:not([size]),[size="1"])::picker(select){
+   font:inherit;font-size:max(12px,.94em);line-height:1.45;color:var(--text);background:var(--panel);border:1px solid var(--panel-edge,var(--border));border-radius:14px;padding:5px;max-inline-size:min(calc(100vw - 20px),520px);max-block-size:min(340px,60dvh);overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--panel-edge) transparent;box-shadow:0 10px 24px #100b0833,0 2px 6px #100b0822;margin-block:5px;
+   opacity:0;transform:translateY(-5px) scale(.98);transform-origin:top center;
+   transition:opacity 140ms ease,transform 190ms cubic-bezier(.22,1,.36,1),display 190ms allow-discrete,overlay 190ms allow-discrete;
+  }
+  select:not([multiple]):is(:not([size]),[size="1"]):open::picker(select){opacity:1;transform:none}
+  @starting-style{select:not([multiple]):is(:not([size]),[size="1"]):open::picker(select){opacity:0;transform:translateY(-5px) scale(.98)}}
+  select:not([multiple]):is(:not([size]),[size="1"]) option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;border-radius:9px;padding:8px 10px;white-space:normal;overflow-wrap:anywhere;cursor:pointer;color:var(--text);background:transparent;transition:background-color 130ms ease,color 130ms ease,box-shadow 130ms ease}
+  select:not([multiple]):is(:not([size]),[size="1"]) option:checked{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--text);font-weight:650}
+  select:not([multiple]):is(:not([size]),[size="1"]) option:not(:disabled):is(:hover,:focus-visible){background:color-mix(in srgb,var(--accent) 24%,transparent);color:var(--text);outline:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 43%,transparent)}
+  select:not([multiple]):is(:not([size]),[size="1"]) option:disabled{opacity:.55;cursor:not-allowed}
+  select:not([multiple]):is(:not([size]),[size="1"]) option::checkmark{content:"✓";order:1;flex:none;color:var(--accent);font-weight:800;font-size:13px;width:13px}
+  select:not([multiple]):is(:not([size]),[size="1"]) optgroup{padding:4px 0}
+  @media(max-width:760px),(pointer:coarse){select:not([multiple]):is(:not([size]),[size="1"]) option{min-height:44px;padding:10px 12px}select:not([multiple]):is(:not([size]),[size="1"])::picker(select){max-inline-size:calc(100vw - 16px);font-size:16px}}
+  @media(prefers-reduced-motion:reduce){select:not([multiple]):is(:not([size]),[size="1"])::picker(select),select:not([multiple]):is(:not([size]),[size="1"])::picker-icon,select:not([multiple]):is(:not([size]),[size="1"]) option{transition:none!important;animation:none!important}}
+ }
+}

@@ -1,0 +1,42 @@
+
+/* AI-generated sprite: only constrained palette entries and trusted gesture families. */
+.persona-generator{margin-top:14px;min-width:0}
+.persona-gen-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;align-items:end;margin:12px 0}
+.persona-gen-fields .persona-field{min-width:0}
+.persona-gen-color{min-height:44px;width:100%;border:1px solid var(--border);border-radius:11px;background:var(--field);padding:4px;box-sizing:border-box;cursor:pointer}
+.persona-gen-details{max-width:100%;width:100%;min-height:68px;resize:vertical}
+.persona-gen-provider{margin:0;align-self:center;overflow-wrap:anywhere}
+.persona-generator [hidden]{display:none!important}
+.persona-gen-preview{display:grid;justify-items:center;gap:12px;border-top:1px solid var(--border);padding-top:16px;margin-top:12px;min-width:0}
+.persona-gen-figure{width:128px;height:128px;display:grid;place-items:center;overflow:visible}
+.persona-gen-preview .persona-reactions{justify-content:center;flex-wrap:wrap}
+.persona-ai-art{width:100%;height:100%;position:relative;display:grid;place-items:center;isolation:isolate;overflow:visible}
+.persona-ai-sprite{width:94%;height:94%;overflow:visible;transform-origin:50% 70%;animation-duration:var(--ai-duration,1200ms);animation-timing-function:ease-in-out;animation-iteration-count:infinite;filter:drop-shadow(0 6px 6px #0002)}
+.persona-ai-art[data-motion=bob] .persona-ai-sprite,.persona-ai-art[data-motion=hover] .persona-ai-sprite{animation-name:persona-ai-bob}
+.persona-ai-art[data-motion=breathe] .persona-ai-sprite,.persona-ai-art[data-motion=pulse] .persona-ai-sprite{animation-name:persona-ai-breathe}
+.persona-ai-art[data-motion=tilt] .persona-ai-sprite,.persona-ai-art[data-motion=wiggle] .persona-ai-sprite{animation-name:persona-ai-tilt}
+.persona-ai-art[data-motion=blink] .persona-ai-eye{transform-box:fill-box;transform-origin:center;animation:persona-ai-blink var(--ai-duration,1300ms) linear infinite}
+.persona-ai-art[data-motion=bounce] .persona-ai-sprite,.persona-ai-art[data-motion=jump] .persona-ai-sprite{animation-name:persona-ai-jump}
+.persona-ai-art[data-motion=spin] .persona-ai-sprite{animation-name:persona-ai-twirl}
+.persona-ai-art[data-motion=shake] .persona-ai-sprite{animation-name:persona-ai-shake}
+.persona-ai-art[data-motion=droop] .persona-ai-sprite{animation-name:persona-ai-droop}
+.persona-ai-fx{position:absolute;inset:0;pointer-events:none;display:none}
+.persona-ai-fx i{position:absolute;top:3%;left:30%;width:5%;height:5%;border-radius:1px;background:var(--accent);animation:persona-ai-dot var(--ai-duration,1200ms) ease-in-out infinite}
+.persona-ai-fx i:nth-child(2){left:50%;animation-delay:.15s}.persona-ai-fx i:nth-child(3){left:68%;animation-delay:.3s}
+.persona-ai-art[data-action=thinking] .persona-ai-fx,.persona-ai-art[data-action=working] .persona-ai-fx,.persona-ai-art[data-action=success] .persona-ai-fx,.persona-ai-art[data-action=recording] .persona-ai-fx{display:block}
+.persona-ai-art[data-action=success] .persona-ai-fx i{background:#a5d6a1}
+.persona-ai-art[data-action=recording] .persona-ai-fx i{background:#db8585}
+@keyframes persona-ai-bob{50%{transform:translateY(calc(-1 * var(--ai-distance,6%)))}}
+@keyframes persona-ai-breathe{50%{transform:scale(var(--ai-scale,1.08))}}
+@keyframes persona-ai-tilt{25%{transform:rotate(var(--ai-angle,10deg))}75%{transform:rotate(calc(-1 * var(--ai-angle,10deg)))}}
+@keyframes persona-ai-blink{0%,44%,57%,100%{transform:scaleY(1)}49%,52%{transform:scaleY(.16)}}
+@keyframes persona-ai-jump{0%,100%{transform:translateY(0)}35%{transform:translateY(calc(-1.6 * var(--ai-distance,6%))) scale(1.02)}75%{transform:scaleY(.93) scaleX(1.05)}}
+@keyframes persona-ai-twirl{0%,100%{transform:rotate(0)}35%{transform:rotate(var(--ai-angle,10deg)) scale(var(--ai-scale,1.08))}65%{transform:rotate(calc(-1 * var(--ai-angle,10deg)))}}
+@keyframes persona-ai-shake{20%,60%{transform:translateX(calc(-1 * var(--ai-distance,6%)))}40%,80%{transform:translateX(var(--ai-distance,6%))}}
+@keyframes persona-ai-droop{50%{transform:translateY(var(--ai-distance,6%)) scaleY(.91);filter:drop-shadow(0 3px 4px #0002) saturate(.8)}}
+@keyframes persona-ai-dot{0%,100%{transform:translateY(0);opacity:.2}50%{transform:translateY(-5px);opacity:1}}
+@media(max-width:620px){.persona-gen-fields{grid-template-columns:1fr;gap:10px}.persona-gen-figure{width:112px;height:112px}.persona-generator .persona-button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.persona-ai-sprite,.persona-ai-eye,.persona-ai-fx i{animation:none!important}.persona-ai-fx{display:none!important}}
+
+.persona-gen-layout,.persona-gen-form-wrap{min-width:0}.persona-gen-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}.persona-gen-preview{align-content:start}
+@media(min-width:1120px){.persona-generator.has-preview .persona-gen-layout{grid-template-columns:minmax(0,1.6fr) minmax(225px,1fr)}.persona-generator.has-preview .persona-gen-preview{border-top:0;border-left:1px solid var(--border);padding:16px 0 0 14px;margin:12px 0 0;align-content:center}.persona-generator.has-preview .persona-gen-fields{gap:10px}.persona-gen-preview .persona-reactions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.persona-gen-preview .persona-button{max-width:100%;white-space:normal}}
