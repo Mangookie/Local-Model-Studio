@@ -12,7 +12,7 @@ async function fixture(t){
   const cleanup=await fs.realpath(root);
   t.after(async()=>{if(path.basename(cleanup).startsWith('studio-model-registry-')&&path.dirname(cleanup)===await fs.realpath(os.tmpdir()))await fs.rm(cleanup,{recursive:true,force:true});});
   await fs.mkdir(path.join(root,'data'));
-  const base=path.join(root,'models','ollama'),blobs=path.join(base,'blobs');
+  const base=path.join(root,'local-ai','models','ollama'),blobs=path.join(base,'blobs');
   await fs.mkdir(blobs,{recursive:true});
   const digest='sha256:'+'1'.repeat(64),bytes=Buffer.alloc(64);
   await fs.writeFile(path.join(blobs,digest.replace(':','-')),bytes);
@@ -20,7 +20,7 @@ async function fixture(t){
   const dir=path.join(base,'manifests','registry.ollama.ai','vendor','sample');
   await fs.mkdir(dir,{recursive:true});
   await fs.writeFile(path.join(dir,'q4_K_M'),JSON.stringify({config:object,layers:[object]}));
-  const images=path.join(root,'tools','ComfyUI_windows_portable','ComfyUI','models','checkpoints');
+  const images=path.join(root,'local-ai','tools','ComfyUI_windows_portable','ComfyUI','models','checkpoints');
   await fs.mkdir(images,{recursive:true});await fs.writeFile(path.join(images,'Test Image.safetensors'),'synthetic');
   return {root,dir};
 }

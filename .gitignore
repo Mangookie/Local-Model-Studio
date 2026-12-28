@@ -1,34 +1,24 @@
-# Default deny at project root: only reviewed source and documentation are versioned.
+# Only Studio source, public documentation, and reviewed configuration are published.
 /*
 !/.gitignore
 !/.gitattributes
 !/README.md
-!/USER-GUIDE.md
-!/DESIGN.md
-!/SECURITY.md
 !/package.json
 !/app/
+!/docs/
+!/local-ai/
+/local-ai/*
 !/launcher/
-!/Install-LocalAI.ps1
-!/Install-VideoTools.ps1
-!/Continue-Install.ps1
-!/Repair-MediaRuntime.ps1
-!/Verify-PendingMedia.ps1
-!/Start-LocalAI.ps1
-!/Start-MediaWhenReady.ps1
-!/Open-LocalAI.ps1
-!/Invoke-LocalAI.ps1
-!/Enable-Remote.ps1
-!/Copy-PC-Control-Key.ps1
-!/Local-AI.cmd
-!/PC-Control-Key.cmd
-!/Qwen3.8.Modelfile
+!/scripts/
+
+# Application source and test assets.
 /app/*
 !/app/*.mjs
 !/app/*.py
 !/app/*.ps1
 !/app/*.cs
 !/app/catalog.json
+!/app/speech-voices.json
 !/app/public/
 !/app/tests/
 /app/public/*
@@ -43,6 +33,11 @@
 !/app/tests/*.mjs
 !/app/tests/*.py
 !/app/tests/*.ps1
+
+# Public documentation is included; personal instructions and archives are local.
+/docs/local/
+
+# Reviewed Windows launcher and script entry points.
 /launcher/*
 !/launcher/*.ps1
 !/launcher/*.vbs
@@ -50,12 +45,49 @@
 !/launcher/*.xaml
 !/launcher/LocalAIStudio.ico
 !/launcher/LocalAIStudio.png
-# Defense in depth: no state, downloaded runtimes, model weights, secrets or generated artifacts.
+/scripts/*
+!/scripts/install/
+/scripts/install/*
+!/scripts/install/Continue-Install.ps1
+!/scripts/install/Install-LocalAI.ps1
+!/scripts/install/Install-VideoTools.ps1
+!/scripts/runtime/
+/scripts/runtime/*
+!/scripts/runtime/Open-LocalAI.ps1
+!/scripts/runtime/Start-LocalAI.ps1
+!/scripts/runtime/Local-AI.cmd
+!/scripts/maintenance/
+/scripts/maintenance/*
+!/scripts/maintenance/Migrate-LocalRuntime.ps1
+!/scripts/maintenance/Repair-MediaRuntime.ps1
+!/scripts/maintenance/Start-MediaWhenReady.ps1
+!/scripts/maintenance/Verify-PendingMedia.ps1
+!/scripts/network/
+/scripts/network/*
+!/scripts/network/Enable-Remote.ps1
+!/scripts/cli/
+/scripts/cli/*
+!/scripts/cli/Invoke-LocalAI.ps1
+/scripts/local/
+
+# Machine-local state, engines, models, projects, and installers (including old layouts).
+/data/
+/Projects/
+/Files To(or)Frow Local Model/
+/models/
+/tools/
+/downloads/
+/install-cache/
+/logs/
+/skill/
+
+# Defense in depth: no runtime state, generated media, weights, archives, caches or secrets.
 **/data/
 **/models/
-**/downloads/
-**/logs/
 **/tools/
+**/downloads/
+**/install-cache/
+**/logs/
 **/Projects/
 **/node_modules/
 **/__pycache__/
@@ -78,13 +110,18 @@
 **/*.pickle
 **/*.zip
 **/*.7z
+**/*.rar
 **/*.exe
 **/*.dll
 **/*.log
+**/*.enc
 **/*.key
 **/*.pem
 **/*.pfx
 **/*.p12
+**/*.kdbx
+**/id_rsa
+**/id_ed25519
 **/*access-token*
 **/*pc-control-key*
 **/*credentials*
@@ -93,5 +130,10 @@
 **/Thumbs.db
 **/STUDIO-AUDIT*
 **/launcher-theme.json
-!Copy-PC-Control-Key.ps1
-!PC-Control-Key.cmd
+
+# Deliberate exception: public text model definition only, not the weights.
+!/local-ai/config/
+/local-ai/config/*
+!/local-ai/config/models/
+/local-ai/config/models/*
+!/local-ai/config/models/Qwen3.8.Modelfile

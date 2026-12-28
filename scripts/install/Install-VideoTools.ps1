@@ -1,9 +1,11 @@
 $ErrorActionPreference='Stop'
-$root=$PSScriptRoot
+$root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
+& (Join-Path $root 'scripts\maintenance\Migrate-LocalRuntime.ps1')
+New-Item -ItemType Directory -Force (Join-Path $root 'logs'),(Join-Path $root 'local-ai\install-cache') | Out-Null
 $log=Join-Path $root 'logs\video-install.log'
 function Save($text){ Add-Content -LiteralPath $log "$(Get-Date -Format s) $text"; Write-Host $text }
-$archive=Join-Path $root 'downloads\ffmpeg.zip'
-$target=Join-Path $root 'tools\ffmpeg'
+$archive=Join-Path $root 'local-ai\install-cache\ffmpeg.zip'
+$target=Join-Path $root 'local-ai\tools\ffmpeg'
 try {
     if (-not (Test-Path -LiteralPath (Join-Path $target 'ffmpeg.exe'))) {
         if(-not (Test-Path -LiteralPath $archive)){
@@ -21,7 +23,7 @@ try {
     }
 } catch { Save "FFmpeg failed: $($_.Exception.Message)" }
 try {
-    $comfy=Join-Path $root 'tools\ComfyUI_windows_portable'
+    $comfy=Join-Path $root 'local-ai\tools\ComfyUI_windows_portable'
     $python=Join-Path $comfy 'python_embeded\python.exe'
     $deadline=(Get-Date).AddHours(4)
     while(-not (Test-Path -LiteralPath (Join-Path $comfy 'ComfyUI\main.py'))) {

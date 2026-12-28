@@ -22,6 +22,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1'),p=url.pathname;
  const reply=(status,data)=>{if(!res.destroyed){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))}};
+ if(p==='/v1/devices')return reply(200,{role:'device',device:{name:'Fixture laptop',kind:'laptop'}});
  if(p==='/v1/models')return reply(200,{data:[{id:'fixture-model',label:'Fixture model',kind:'chat',installed:true,available:true,tier:'Fast',size:'1 GB',description:'Fixture only'}]});
  if(p==='/v1/system/status')return reply(200,{gpu:null,ram:{used:4000000000,total:16000000000},models:1,total:1,queue:0,running:false});
  if(p==='/v1/jobs'){const requestId=url.searchParams.get('requestId');return reply(200,[...jobs.values()].filter(j=>!requestId||j.request?.clientRequestId===requestId).map(({result,...meta})=>({...meta,resultAvailable:!!result})));}
@@ -31,7 +32,7 @@ const server=createServer(async(req,res)=>{
   jobs.set(job.id,job);if(mode==='delay')await wait(3000);return reply(202,job);
  }
  if(p.startsWith('/v1/jobs/')){
-  const job=jobs.get(p.split('/').pop());if(!job)return reply(404,{error:'missing job'});if(mode==='offline')return reply(503,{error:'fixture disconnected'});return reply(200,job);
+  const job=jobs.get(p.split('/').pop());if(!job)return reply(404,{error:'missing job'});if(mode==='offline')return reply(503,{error:'fixture disconnected'});if(req.method==='DELETE'){job.state='cancelled';job.result={text:job.live?.text||'',interrupted:'cancelled'};delete job.live;}return reply(200,job);
  }
  if(p==='/v1/chat-history')return reply(200,{revision:0,chats:[]});
  if(p.startsWith('/v1/'))return reply(200,{projects:[],files:[],data:[]});
@@ -50,18 +51,21 @@ try{
  await send('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/'});
  await until("document.readyState==='complete'&&typeof window.StudioCharts==='object'");
  await evaluate("sessionStorage.setItem('localAIKey','fixture-session');sessionStorage.setItem('localAIPage.v1',JSON.stringify({page:'chat'}));true");
- await send('Page.reload');await until("document.documentElement.dataset.boot==='ready'&&document.querySelector('.chat-composer textarea')");
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.chat-composer textarea')");
  const chat=await evaluate("currentChat().id");
  await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value='Synthetic streaming test';t.dispatchEvent(new Event('input'));document.querySelector('.send-button').click();return true})()");
  await until("currentChat().pending&&currentChat().jobId");
- assert.equal(posts,1);
+ assert.equal(posts,1);assert.equal(received[0].useExactCalculator,true);
+ check(await evaluate("document.querySelector('.conversation-message.user .message-head strong')?.textContent==='Fixture laptop'&&!document.querySelector('.conversation-message.user .message-avatar')"),'device name replaces double You label');
  const job=[...jobs.values()][0];
  job.live={revision:1,phase:'thinking',text:'',model:'fixture-model'};
  await until("currentChat().status.includes('анализирует')");
  check(await evaluate("!document.querySelector('.chat-live-text')"),'thinking has status only');
+ check(await evaluate("document.querySelector('.chat-info').textContent===''&&!document.querySelector('.chat-info').checkVisibility()&&document.querySelector('.stop-button').checkVisibility()&&!!document.querySelector('.generating')"),'generation status stays in conversation, composer has no status row');
  job.live={revision:2,phase:'answering',text:'Первая часть',model:'fixture-model'};
  await until("document.querySelector('.chat-live-text')?.textContent==='Первая часть'");
  check(await evaluate("currentChat().messages.length===1&&currentChat().pending"),'live text not persisted as completed response');
+ check(await evaluate("!document.querySelector('.chat-info').checkVisibility()"),'no composer status while streaming');
  await evaluate("window.fixtureLiveNode=document.querySelector('.chat-live-text');true");
  job.live={revision:3,phase:'answering',text:'Первая часть\\nВторая <img src=x onerror=alert(1)>',model:'fixture-model'};
  await until("document.querySelector('.chat-live-text')?.textContent.includes('Вторая')");
@@ -69,15 +73,61 @@ try{
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await wait(300);
  check(await evaluate("document.documentElement.scrollWidth<=391&&document.querySelector('.chat-live-answer').getBoundingClientRect().width>100"),'mobile stream fits viewport');
- await send('Page.reload');await until("document.documentElement.dataset.boot==='ready'&&document.querySelector('.chat-live-text')?.textContent.includes('Вторая')");
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.chat-live-text')?.textContent.includes('Вторая')");
  check(posts===1,'reload recovers live answer without duplicate request');
  await evaluate("go('home');true");job.live={revision:4,phase:'answering',text:'Третья часть',model:'fixture-model'};
  await wait(750);await evaluate("go('chat');true");await until("document.querySelector('.chat-live-text')?.textContent==='Третья часть'");
  check(posts===1,'navigate away/back preserves live response');
- job.state='done';delete job.live;job.result={text:'Итоговый **ответ**',tokens:8,seconds:1};
+ job.state='done';delete job.live;job.result={text:'Итоговый **ответ**',tokens:8,seconds:1,finishReason:'length'};
  await until("!currentChat().pending&&currentChat().messages.some(m=>m.role==='assistant'&&m.content==='Итоговый **ответ**')");
  check(await evaluate("!document.querySelector('.chat-live-answer')&&currentChat().messages.filter(m=>m.role==='assistant').length===1&&document.querySelector('.conversation-message.assistant strong')"),'one final rendered answer');
- await send('Page.reload');await until("document.documentElement.dataset.boot==='ready'&&document.querySelector('.conversation-log')");check(await evaluate("currentChat().id==="+JSON.stringify(chat)+"&&currentChat().messages.filter(m=>m.role==='assistant').length===1"),'final remains once after reload');
+ check(await evaluate("!document.querySelector('.chat-info').checkVisibility()"),'no composer status after completion');
+ check(await evaluate("document.querySelector('.conversation-message.assistant .chat-message-stats')?.textContent==='8 токенов · 1.0 сек.'&&syncSnapshot()[0].messages.at(-1).stats.tokens===8"),'response owns exact stats and sync metadata');
+ check(await evaluate("currentChat().status.includes('лимита токенов')&&document.querySelector('.chat-output-limit')?.textContent.includes('Продолжи')&&syncSnapshot()[0].messages.at(-1).outputTruncated===true"),'length-limited answer is visibly marked and included in sync');
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.conversation-log')");check(await evaluate("currentChat().id==="+JSON.stringify(chat)+"&&currentChat().messages.filter(m=>m.role==='assistant').length===1"),'final remains once after reload');check(await evaluate("currentChat().messages.at(-1).outputTruncated===true&&!!document.querySelector('.chat-output-limit')"),'length warning survives reload');
+ check(await evaluate("document.querySelector('.conversation-message.assistant .chat-message-stats')?.textContent==='8 токенов · 1.0 сек.'"),'stats survive reload');
+ check(await evaluate("document.querySelector('.conversation-message.user .message-head strong')?.textContent==='Fixture laptop'&&syncSnapshot()[0].messages[0].origin==='Fixture laptop'"),'device origin survives reload and sync');
+ for(const width of [320,390]){await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});await wait(200);check(await evaluate("(()=>{const b=document.querySelector('.chat-continue-answer'),r=b.getBoundingClientRect();return r.height>=44&&r.left>=0&&r.right<=window.innerWidth&&document.documentElement.scrollWidth<=window.innerWidth})()"),'continuation fits mobile '+width)}await send('Emulation.clearDeviceMetricsOverride');await wait(200);
+ await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value='Keep this draft';t.dispatchEvent(new Event('input'));document.querySelector('.chat-continue-answer').click();return true})()");check(await evaluate("currentChat().draft==='Keep this draft'&&document.querySelector('.chat-composer textarea').value==='Keep this draft'"),'continuation preserves existing draft');
+ await until("document.querySelector('.confirm-card')");await evaluate("document.querySelector('.confirm-card .ghost').click();true");await until("!document.querySelector('.confirm-card')");
+ await evaluate("document.querySelector('.chat-continue-answer').click();true");await until("document.querySelector('.confirm-card')");await evaluate("document.querySelector('.confirm-card .danger').click();true");await until("currentChat().draft.includes('Продолжи с места остановки.')");check(await evaluate("currentChat().draft.startsWith('Keep this draft')&&currentChat().messages.length===2&&!currentChat().pending"),'confirmed continuation appends to draft without sending');
+ await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value='';t.dispatchEvent(new Event('input'));document.querySelector('.chat-continue-answer').click();return true})()");check(await evaluate("currentChat().draft==='Продолжи с места остановки.'&&document.querySelector('.chat-composer textarea').value===currentChat().draft&&currentChat().messages.length===2&&!currentChat().pending"),'continuation prepares draft without sending');check(posts===1,'no implicit generation on continue');
+ await evaluate("(()=>{currentChat().chatMode='online';activeChatView.update();return true})()");check(await evaluate("!document.querySelector('.chat-continue-answer')&&document.querySelector('.chat-output-limit').textContent.includes('не получает историю')"),'online mode does not imply sending previous context');
+ await evaluate("(()=>{currentChat().chatMode='chat';activeChatView.update();return true})()");
+ await evaluate("document.querySelector('.history-new-chat').click();true");await until("currentChat().messages.length===0");
+ await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value='17+25';t.dispatchEvent(new Event('input'));document.querySelector('.send-button').click();return true})()");await until("currentChat().pending&&currentChat().jobId");const calc=[...jobs.values()].at(-1);assert.equal(received.at(-1).useExactCalculator,true);calc.model='local-exact-calculator';calc.result={text:'42',planSource:'calculator'};calc.state='done';await until("!currentChat().pending&&currentChat().messages.some(m=>m.role==='assistant'&&m.model==='local-exact-calculator'&&m.content==='42')");check(await evaluate("currentChat().model==='fixture-model'&&currentChat().status.includes('Вычислено точно')"),'calculator labels actual engine, preserves selected model');
+ await evaluate("document.querySelector('.composer-plus').click();document.querySelector('.composer-calculator').click();true");check(await evaluate("getSetting('studioExactCalculator')==='off'"),'calculator can be disabled');
+ await evaluate("document.querySelector('.history-new-chat').click();true");await until("currentChat().messages.length===0");
+ await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value='Synthetic interrupted response';t.dispatchEvent(new Event('input'));document.querySelector('.send-button').click();return true})()");await until("currentChat().pending&&currentChat().jobId");const stopped=[...jobs.values()].at(-1);stopped.live={revision:1,phase:'answering',text:'Visible partial fixture',model:'fixture-model'};await until("document.querySelector('.chat-live-text')?.textContent==='Visible partial fixture'");await evaluate("document.querySelector('.stop-button').click();true");await until("!currentChat().pending&&currentChat().messages.at(-1)?.outputInterrupted==='cancelled'");check(await evaluate("currentChat().messages.at(-1).content==='Visible partial fixture'&&document.querySelector('.chat-output-interrupted')?.textContent.includes('сохранена')&&syncSnapshot()[0].messages.at(-1).outputInterrupted==='cancelled'"),'stop saves shown partial with warning and sync metadata');
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.chat-output-interrupted')");check(await evaluate("currentChat().messages.filter(m=>m.role==='assistant').length===1&&currentChat().messages.at(-1).outputInterrupted==='cancelled'"),'partial answer survives reload once');
+ for(const [prompt,kind] of [['Сделай фото кота','workflow'],['Создай видео леса','workflow'],['Построй график функции y=x^2','chat'],['Объясни, как создать фото','chat']]){
+  await evaluate("document.querySelector('.history-new-chat').click();true");await until("currentChat().messages.length===0");
+  await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value="+JSON.stringify(prompt)+";t.dispatchEvent(new Event('input'));document.querySelector('.send-button').click();return true})()");
+  await until("currentChat().pending&&currentChat().jobId");const j=[...jobs.values()].at(-1);assert.equal(j.kind,kind,prompt);
+  if(kind==='workflow')assert.equal(received.at(-1).userPrompt,prompt);else if(prompt.startsWith('Построй'))assert.equal(received.at(-1).visualIntent,'chart');
+  j.state='done';j.result={text:'Synthetic route result'};await until("!currentChat().pending&&currentChat().messages.at(-1)?.role==='assistant'");
+  check(await evaluate("document.querySelector('.chat-work-mode').value==='chat'"),'auto routing preserves chat mode '+prompt);
+ }
+ const previousPosts=posts;
+ await evaluate("document.querySelector('.history-new-chat').click();true");await until("currentChat().messages.length===0");
+ await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');t.value='Построй 3D график z=x^2+y^2';t.dispatchEvent(new Event('input'));document.querySelector('.send-button').click();return true})()");
+ await until("!currentChat().pending&&document.querySelector('.chart3d-form')");assert.equal(posts,previousPosts);
+ check(await evaluate("currentChat().messages.at(-1).model==='local-exact-calculator'&&document.querySelector('.chart3d-equation input').value==='x^2+y^2'"),'exact 3D surface rendered without model');
+ await evaluate("(()=>{const i=document.querySelector('.chart3d-equation input');i.value='x*y';document.querySelector('.chart3d-form').requestSubmit();return true})()");await until("currentChat().messages.at(-1).content.includes('x*y')");
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.chart3d-equation input')?.value==='x*y'");check(true,'3D formula edit persisted');
+ await evaluate("document.querySelector('.history-new-chat').click();true");await until("currentChat().messages.length===0");await evaluate("document.querySelector('.composer-plus').click();true");check(await evaluate("document.querySelector('.composer-chart-menu').checkVisibility()&&!document.querySelector('.composer-manual-chart').checkVisibility()&&!document.querySelector('.composer-manual-chart3d').checkVisibility()"),'one graph menu in composer');
+ await evaluate("document.querySelector('.composer-chart-menu').click();true");check(await evaluate("document.querySelector('.composer-manual-chart').checkVisibility()&&document.querySelector('.composer-manual-chart3d').checkVisibility()"),'both graph editors available in submenu');
+ await evaluate("document.querySelector('.composer-manual-chart3d').click();true");await until("document.querySelector('.chart3d-equation input')");check(posts===previousPosts,'manual 3D editor without model job');
+ await evaluate("document.querySelector('.history-new-chat').click();true");await until("currentChat().messages.length===0");await evaluate("document.querySelector('.composer-plus').click();document.querySelector('.composer-chart-menu').click();document.querySelector('.composer-manual-chart').click();true");await until("document.querySelector('.chart-equation-input')");
+ await evaluate("(()=>{const i=document.querySelector('.chart-equation-input');i.value='x^2-4';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true})()");await until("currentChat().messages.at(-1).content.includes('x^2-4')");
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.chart-equation-input')?.value==='x^2-4'");check(posts===previousPosts,'manual 2D chart edited and persisted without job');
+  await wait(350);await evaluate("window.beforeNotice=document.querySelector('.chat-composer').getBoundingClientRect().toJSON();currentChat().error='Synthetic timeout';currentChat().retry=true;activeChatView.update();true");await until("document.querySelector('.chat-notice').checkVisibility()");
+ await wait(250);const noticeLayout=await evaluate("(()=>{const a=document.querySelector('.chat-composer').getBoundingClientRect(),n=document.querySelector('.chat-notice').getBoundingClientRect();return {height:a.height,top:a.top,beforeHeight:beforeNotice.height,beforeTop:beforeNotice.top,bannerBottom:n.bottom,bannerTop:n.top,bannerHeight:n.height,noticeStyle:getComputedStyle(document.querySelector('.chat-notice')).position,actualTop:document.querySelector('.chat-notice').style.top,offset:document.querySelector('.chat-notice').offsetParent?.getBoundingClientRect().toJSON(),toolbar:document.querySelector('.chat-toolbar').getBoundingClientRect().toJSON(),retry:document.querySelector('.chat-notice button:not(.chat-notice-close)').checkVisibility(),inside:!!document.querySelector('.chat-composer .chat-info')}})()");check(Math.abs(noticeLayout.height-noticeLayout.beforeHeight)<1&&Math.abs(noticeLayout.top-noticeLayout.beforeTop)<1&&noticeLayout.bannerBottom<noticeLayout.top&&noticeLayout.retry&&!noticeLayout.inside,'error and retry float above composer without layout change: '+JSON.stringify(noticeLayout));
+ await evaluate("document.querySelector('.chat-notice-close').click();activeChatView.update();true");check(await evaluate("!document.querySelector('.chat-notice').checkVisibility()"),'dismissed error remains hidden until changed');
+ await evaluate("currentChat().messages.at(-1).context={photoGrounding:{verified:true,transcription:'x^2 - 5*x + 6 = 0'},attachments:[{visual:true,ocr:'no-text',via:'vision-transcription',recognizedBy:'Fixture 4B',secondRecognizedBy:'Fixture 0.8B',verified:true,verification:'two-vision',ocrDiffered:false}]};render();true");
+ check(await evaluate("document.querySelector('.photo-grounding-evidence pre').textContent==='x^2 - 5*x + 6 = 0'&&document.querySelector('.attachment-receipt').textContent.includes('OCR не смог прочитать')"),'photo evidence and independent vision readers shown');
+ await send('Page.reload');await until("document.documentElement?.dataset.boot==='ready'&&document.querySelector('.photo-grounding-evidence')");check(await evaluate("document.querySelector('.photo-grounding-evidence pre').textContent==='x^2 - 5*x + 6 = 0'"),'photo evidence survives refresh');
+ const prepared=await evaluate("(async()=>{const c=document.createElement('canvas');c.width=2400;c.height=1200;const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,c.width,c.height);g.fillStyle='black';g.font='72px sans-serif';g.fillText('x^2 - 5x + 6 = 0',30,120);const blob=await new Promise(r=>c.toBlob(r,'image/png'));const frame=await imageFrame(new File([blob],'fixture.png',{type:'image/png'}));return {width:frame.width,height:frame.height,bytes:encodeChatFrame(frame).length}})()");check(prepared.width===1800&&prepared.height===900&&prepared.bytes<=6*1024*1024,'still image retains higher bounded resolution');
  check(errors.length===0,'no uncaught runtime errors');
  console.log(JSON.stringify({passed:true,checks,posts,errors}));
 }finally{

@@ -37,7 +37,8 @@ try{
   assert.equal(r.stored.includes(id),!open);
   return r;
  };
- assert.equal((await state()).length,3);assert.equal((await state()).reduce((a,r)=>a+r.links,0),21);
+ assert.equal((await state()).length,3);assert.equal((await state()).reduce((a,r)=>a+r.links,0),19);assert.equal(await evaluate("document.querySelector('#nav > button[data-page=home]')===document.querySelector('#nav').firstElementChild"),true);
+ await verify('media',false);await clickGroup('media');await verify('media',true);
  for(const [w,h,mobile] of [[1440,900,false],[768,900,true],[390,844,true],[320,680,true]]){
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:1});
   await send('Emulation.setTouchEmulationEnabled',{enabled:w<=760,maxTouchPoints:5});await wait(250);
@@ -52,12 +53,12 @@ try{
    // Use actual keyboard activation; the standard buttons must handle Enter.
    await evaluate("document.querySelector('#studio-nav-group-work').focus();true");
    await send('Page.bringToFront');await evaluate("window.navTestKeys=[];for(const t of ['keydown','keyup','keypress','click'])document.querySelector('#studio-nav-group-work').addEventListener(t,e=>window.navTestKeys.push([e.type,e.key,e.defaultPrevented,e.isTrusted]));true");await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',unmodifiedText:'\r',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
-   console.log(await evaluate("({keys:window.navTestKeys,focus:document.hasFocus()})"));const work=await verify('work',false);assert.ok(work.current&&work.currentText==='Обзор');
+   console.log(await evaluate("({keys:window.navTestKeys,focus:document.hasFocus()})"));const work=await verify('work',false);assert.ok(!work.current&&work.currentText==='');assert.equal(await evaluate("document.querySelector('#nav > button[data-page=home]').getAttribute('aria-current')"),'page');
    assert.equal(await evaluate("document.activeElement.id"),'studio-nav-group-work');
    assert.equal(await evaluate("document.querySelector('#mobile-nav-toggle').getAttribute('aria-expanded')"),previousNav);
    await clickGroup('media');await verify('media',false);await clickGroup('system');await verify('system',false);
    const all=await state();assert.ok(all.every(r=>r.h===0&&r.inert),JSON.stringify(all));
-   assert.equal(await evaluate("document.querySelectorAll('#nav button[data-page]').length"),21);
+   assert.equal(await evaluate("document.querySelectorAll('#nav button[data-page]').length"),20);
    // All disclosure controls remain visible, and the menu does not overflow.
    const geometry=await evaluate("(()=>{const n=document.querySelector('#nav'),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll('.studio-nav-group-toggle')];return {fit:buttons.every(b=>b.getBoundingClientRect().left>=r.left-1&&b.getBoundingClientRect().right<=r.right+1&&b.getBoundingClientRect().height>=32),overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth}})()");
    assert.ok(geometry.fit&&geometry.overflow<=1,JSON.stringify(geometry));
@@ -78,7 +79,7 @@ try{
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  if(await evaluate("getComputedStyle(document.querySelector('#nav')).display==='none'"))await evaluate("document.querySelector('#mobile-nav-toggle').click();true");
  assert.equal(await evaluate("getComputedStyle(document.querySelector('.studio-nav-group-panel')).transitionDuration"),'0s');
- console.log(JSON.stringify({passed:true,checks,allPageControls:19,reducedMotion:true}));
+ console.log(JSON.stringify({passed:true,checks,allPageControls:20,reducedMotion:true}));
 }finally{
  server.close();server.closeAllConnections();
  try{if(ws?.readyState===WebSocket.OPEN){ws.send(JSON.stringify({id:9000,method:'Browser.close'}));await wait(700);ws.close()}}catch{}

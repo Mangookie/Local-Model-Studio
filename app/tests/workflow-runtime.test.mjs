@@ -210,3 +210,7 @@ test('creative simplification never collapses mixed or source-dependent tasks',a
   const {o}=config({input,analyze:async p=>{calls.push(p);return p.format==='json'?{text:plan}:review();}});const r=await runWorkflow(o);assert.equal(calls[0].schema.properties.steps.maxItems,3);assert.equal(r.phase,'done');assert.ok(r.steps.some(s=>s.role==='review'));assert.match(calls[0].system,/художественное творчество/);
  }
 });
+
+ test('code review asks to trace each sample output and check requested examples, not just algorithm',async()=>{
+ const analyses=[],calls=[];const {o}=config({input:{mode:'deep',priority:'fast',prompt:'Write Python code with two boundary examples'},analyze:async p=>{analyses.push(p);return p.format==='json'?{text:JSON.stringify({steps:[{task:'code',title:'Implement',prompt:'Write Python code'}]})}:review('needs_revision','Expected output conflicts with implementation','Corrected example')},execute:async p=>{calls.push(p);return {text:'def f(x): return x+1\nprint(f(0)) # 0'}}});const r=await runWorkflow(o);const reviewer=analyses.at(-1);assert.match(reviewer.system,/Мысленно проследи каждый приведённый вызов/);assert.match(reviewer.system,/отсутствующий обязательный пример означает needs_revision/);assert.match(reviewer.prompt,/print\(f\(0\)\) # 0/);assert.ok(calls.some(c=>c.prompt.includes('Мысленно сверь ожидаемый вывод каждого примера')));assert.equal(r.text,'Corrected example');assert.equal(r.verification.verdict,'needs_revision');
+});

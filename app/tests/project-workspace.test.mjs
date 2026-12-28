@@ -21,7 +21,7 @@ test('project import, shared rules and bounded context', {timeout:240000}, async
   try{
     assert.deepEqual(await call('/v1/projects'),{status:200,projects:[]});
     const p=await post('/v1/projects/create',{name:'Demo'});assert.equal(p.status,201);const id=p.id;
-    assert.equal((await post('/v1/projects/create',{name:'Other'})).status,201);
+    const other=await post('/v1/projects/create',{name:'Other'});assert.equal(other.status,201);
     assert.equal((await call('/v1/projects')).projects.length,2);
     assert.equal((await upload(id,'src/hello.cs','public class Hello { public string Text = "greeting"; }')).status,201);
     assert.equal((await upload(id,'README.md','Project documentation')).status,201);
@@ -35,8 +35,20 @@ test('project import, shared rules and bounded context', {timeout:240000}, async
     const next=await put('/v1/knowledge',{revision:k.revision,rules:'Общие правила для ответов',skills:[{name:'coding.md',content:'Use clear names for code'}]});assert.equal(next.status,200);assert.equal(next.revision,1);
     assert.equal((await put('/v1/knowledge',{revision:0,rules:'old',skills:[]})).status,409);
     assert.equal((await put('/v1/knowledge',{revision:1,rules:'test',skills:[{name:'../oops.md',content:'x'}]})).status,400);
+    const scoped='/v1/projects/skills?project='+id,otherScoped='/v1/projects/skills?project='+other.id;
+    assert.deepEqual(await call(scoped),{status:200,revision:0,skills:[]});
+    const legacyOnly=await workspace.context({projectId:id,prompt:'code'});assert.ok(!legacyOnly.guidance.includes('Use clear names'),'legacy library is not injected globally');
+    const local=await put(scoped,{revision:0,skills:[{name:'coding.md',content:'Demo project skill: use blue identifiers'}]});assert.equal(local.status,200);assert.equal(local.revision,1);
+    const second=await put(otherScoped,{revision:0,skills:[{name:'other.md',content:'Other project skill: use green identifiers'}]});assert.equal(second.status,200);
+    assert.equal((await put(scoped,{revision:0,skills:[]})).status,409);
+    assert.equal((await put(scoped,{revision:1,skills:[{name:'../oops.md',content:'x'}]})).status,400);
+    const updated=await put(scoped,{revision:1,skills:[{name:'coding.md',content:'Demo project skill: use clear names'}]});assert.equal(updated.revision,2);
+    assert.deepEqual((await call(scoped)).skills,updated.skills);assert.deepEqual((await call(otherScoped)).skills,second.skills);
+    const global=await call('/v1/knowledge/rules');assert.equal(global.revision,1);assert.equal(global.skills,undefined);
+    const rulesOnly=await put('/v1/knowledge/rules',{revision:global.revision,rules:'Общие правила для всех ответов'});assert.equal(rulesOnly.status,200);
+    assert.deepEqual((await call('/v1/knowledge')).skills,next.skills,'legacy templates remain available');
     const ctx=await workspace.context({projectId:id,prompt:'greeting Hello',selectedFiles:['src/hello.cs']});
-    assert.ok(ctx.guidance.includes('Общие правила'));assert.ok(ctx.guidance.includes('Use clear names'));assert.ok(ctx.projectContext.includes('greeting'));assert.equal(ctx.files[0].path,'src/hello.cs');assert.ok(ctx.guidance.length+ctx.projectContext.length<=3400);
+    assert.ok(ctx.guidance.includes('Общие правила'));assert.ok(ctx.guidance.includes('Demo project skill: use clear names'));assert.ok(!ctx.guidance.includes('Other project skill'));assert.ok(ctx.projectContext.includes('greeting'));assert.equal(ctx.files[0].path,'src/hello.cs');assert.ok(ctx.guidance.length+ctx.projectContext.length<=3400);
     // Real folder linkage is direct, no copy, and existing legacy project remains supported.
     const allFolders=await call('/v1/projects/folders');assert.ok(allFolders.folders.find(f=>f.folder==='Demo'&&f.linked));
     const existingDir=path.join(root,'Projects','Workspaces','Existing local');
@@ -55,13 +67,15 @@ test('project import, shared rules and bounded context', {timeout:240000}, async
     assert.equal((await post('/v1/projects/write',{project:linked.id,path:'real.txt',text:'not new',expectedSha256:null})).status,409);
     assert.equal((await post('/v1/projects/write',{project:linked.id,path:'docs/hello.md',text:'# Hello',expectedSha256:null})).status,200);
     const fetched=await fetch(baseUrl+'/v1/projects/download?project='+linked.id+'&path=real.txt');assert.equal(fetched.status,200);assert.equal(await fetched.text(),'edited on browser');assert.match(fetched.headers.get('content-disposition'),/attachment/);
-    const legacyId='11111111-1111-4111-8111-111111111111',legacyDir=path.join(root,'Projects',legacyId);
+    const legacyId='11111111-1111-4111-8111-111111111111',legacyDir=path.join(root,'data','project-registry',legacyId);
     await fs.mkdir(path.join(legacyDir,'files'),{recursive:true});await fs.writeFile(path.join(legacyDir,'project.json'),JSON.stringify({id:legacyId,name:'Legacy',updated:new Date().toISOString()}));await fs.writeFile(path.join(legacyDir,'files','legacy.txt'),'old format');
     assert.ok((await call('/v1/projects')).projects.find(x=>x.id===legacyId&&!x.linked));
     assert.equal((await call('/v1/projects/read?project='+legacyId+'&path=legacy.txt')).content,'old format');
-    const noProject=await workspace.context({prompt:'code'});assert.equal(noProject.projectContext,'');assert.ok(noProject.guidance.includes('Общие правила'));
+    const noProject=await workspace.context({prompt:'code'});assert.equal(noProject.projectContext,'');assert.ok(noProject.guidance.includes('Общие правила'));assert.ok(!noProject.guidance.includes('Навык')&&!noProject.guidance.includes('Use clear names'));
+    const otherCtx=await workspace.context({projectId:other.id,prompt:'code'});assert.ok(otherCtx.guidance.includes('Other project skill')&&!otherCtx.guidance.includes('Demo project skill'));
+    assert.equal((await call('/v1/projects/skills?project=../outside')).status,400);
     const filesDir=p.location;
-    assert.equal(filesDir,path.join(root,'Projects','Workspaces','Demo'));
+    assert.equal(filesDir,path.join(root,'Projects','Workspaces','Demo','Project'));
     const hard=path.join(filesDir,'hard.txt');await fs.link(path.join(filesDir,'README.md'),hard);
     assert.equal((await call('/v1/projects/read?project='+id+'&path=hard.txt')).status,403);
     const outside=path.join(root,'outside');await fs.mkdir(outside);await fs.writeFile(path.join(outside,'unsafe.txt'),'private fixture');
@@ -72,7 +86,11 @@ test('project import, shared rules and bounded context', {timeout:240000}, async
     assert.deepEqual(await fs.readdir(outside),['unsafe.txt']);
     await fs.unlink(junction);
     const interrupted=await call('/v1/projects/read?project='+id+'&path=..%2Fother.txt');assert.equal(interrupted.status,400);
-    assert.ok(!(await fs.readdir(filesDir)).some(x=>x.startsWith('.studio-')));
+    assert.ok(!(await fs.readdir(filesDir)).some(x=>x.startsWith('.studio-')&&x.endsWith('.tmp')));assert.ok(await fs.stat(path.join(p.workspaceLocation,'Data','Skills','format.json')));
+    assert.equal((await post('/v1/projects/remove',{project:id,expectedRevision:0})).status,200);
+    assert.equal((await call(scoped)).status,409);
+    assert.equal((await post('/v1/projects/restore',{project:id,expectedRevision:1})).status,200);
+    assert.equal((await call(scoped)).revision,2);
   }finally{
     await new Promise(resolve=>server.close(resolve));
     const real=await fs.realpath(root);

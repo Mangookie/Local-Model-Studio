@@ -1,6 +1,7 @@
 // Online models: fixed official endpoints, short-lived memory-only credentials.
 // This interface never uploads workspace files; the browser supplies explicitly approved text.
 import crypto from 'node:crypto';
+import {readProviderStream} from './online-stream.mjs';
 
 const providers=Object.freeze({
   openrouter:{id:'openrouter',name:'OpenRouter',endpoint:'https://openrouter.ai/api/v1/chat/completions',keyUrl:'https://openrouter.ai/settings/keys',docs:'https://openrouter.ai/collections/free-models',cost:'free',note:'Только :free и openrouter/free, с нулевым ценовым пределом. Лимиты и доступность меняются.'},
@@ -103,25 +104,26 @@ export function createOnlineAI({json,body,fetcher=globalThis.fetch,now=Date.now}
     })().finally(()=>{refreshing=null});
     return refreshing;
   }
-  async function complete(input){
+  async function complete(input,stream=null){
     if(!own(input))throw fail(400,'Некорректный запрос.');
-    const s=findSession(input.session),v=validInput(input,s);
+    stream?.signal.throwIfAborted();const s=findSession(input.session),v=validInput(input,s);
     if(active>=3||s.busy)throw fail(429,'Дождитесь окончания предыдущего онлайн-запроса.');
     if(s.lastAt!==null&&now()-s.lastAt<1200)throw fail(429,'Подождите немного перед новым запросом.');
     s.busy=true;s.lastAt=now();active++;
     const started=now();
     try{
-      const payload={model:v.model,messages:v.messages,max_tokens:v.maxOutput,stream:false};
+      const payload={model:v.model,messages:v.messages,max_tokens:v.maxOutput,stream:!!stream};
       if(s.provider==='openrouter')payload.provider={max_price:{prompt:0,completion:0,request:0,image:0},allow_fallbacks:false,data_collection:'deny'};
       if(s.provider==='groq'){delete payload.max_tokens;payload.max_completion_tokens=v.maxOutput}
-      const r=await fetcher(providers[s.provider].endpoint,{method:'POST',headers:{Authorization:'Bearer '+s.key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(90_000)});
+      const r=await fetcher(providers[s.provider].endpoint,{method:'POST',headers:{Authorization:'Bearer '+s.key,'Content-Type':'application/json',Accept:stream?'text/event-stream':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:stream?AbortSignal.any([stream.signal,AbortSignal.timeout(90_000)]):AbortSignal.timeout(90_000)});
       if(!r.ok)throw providerError(r.status);
-      const data=await boundedJSON(r,2*1024*1024);
-      const answer=data?.choices?.[0]?.message?.content;
+      const checkCost=usage=>{const raw=usage?.cost,n=typeof raw==='number'||typeof raw==='string'&&raw.trim()!==''?Number(raw):NaN,cost=Number.isFinite(n)&&n>=0?n:null;if(s.provider==='openrouter'&&cost!==null&&cost>0){sessions.delete(input.session);throw fail(502,'Провайдер сообщил ненулевую стоимость вопреки ограничению. Сеанс отключён; проверьте биллинг.')}return cost;};
+      const upstreamStream=!!stream&&/text\/event-stream/i.test(r.headers?.get?.('content-type')||'');
+      const data=upstreamStream?await readProviderStream(r,{model:v.model,signal:stream.signal,onDelta:(text,model)=>stream.emit({type:'delta',text,model}),onUsage:checkCost}):await boundedJSON(r,2*1024*1024);
+      const answer=upstreamStream?data.text:data?.choices?.[0]?.message?.content;
       if(typeof answer!=='string'||!answer.trim())throw fail(502,'Провайдер не вернул текстовый ответ. Повторите вручную или смените модель.');
-      const cost=typeof data.usage?.cost==='number'&&Number.isFinite(data.usage.cost)&&data.usage.cost>=0?data.usage.cost:null;
-      if(s.provider==='openrouter'&&cost!==null&&cost>0){sessions.delete(input.session);throw fail(502,'Провайдер сообщил ненулевую стоимость вопреки ограничению. Сеанс отключён; проверьте биллинг.')}
-      return {text:answer.slice(0,100_000),model:typeof data.model==='string'?data.model.slice(0,180):v.model,provider:s.provider,elapsedMs:Math.max(0,now()-started),usage:{inputTokens:tokenCount(data.usage?.prompt_tokens),outputTokens:tokenCount(data.usage?.completion_tokens),costUSD:cost},billing:s.provider==='openrouter'?'free-only':'account-dependent'};
+      const cost=checkCost(data.usage);
+      return {text:answer.slice(0,100_000),model:typeof data.model==='string'?data.model.slice(0,180):v.model,provider:s.provider,elapsedMs:Math.max(0,now()-started),usage:{inputTokens:tokenCount(data.usage?.prompt_tokens),outputTokens:tokenCount(data.usage?.completion_tokens),costUSD:cost},billing:s.provider==='openrouter'?'free-only':'account-dependent',...((upstreamStream?data.finishReason:data?.choices?.[0]?.finish_reason)==='length'?{finishReason:'length'}:{})};
     }catch(e){if(e?.status)throw e;throw fail(502,'Онлайн-провайдер не ответил или превысил время ожидания. Повтор не выполнялся.')}
     finally{s.busy=false;active--;cleanup()}
   }
@@ -137,7 +139,15 @@ export function createOnlineAI({json,body,fetcher=globalThis.fetch,now=Date.now}
         return json(res,201,{session:handle,provider:input.provider,expiresAt});
       }
       if(req.method==='POST'&&url.pathname==='/v1/online/disconnect'){const input=await body(req,4096);if(own(input)&&typeof input.session==='string'&&HANDLE.test(input.session))sessions.delete(input.session);return json(res,200,{ok:true})}
-      if(req.method==='POST'&&url.pathname==='/v1/online/completions')return json(res,200,await complete(await body(req,512*1024)));
+      if(req.method==='POST'&&url.pathname==='/v1/online/completions'){
+        const input=await body(req,512*1024);if(!String(req.headers?.accept||'').includes('application/x-ndjson'))return json(res,200,await complete(input));
+        if(req.aborted||res.destroyed)return;const controller=new AbortController(),onClose=()=>{if(!res.writableEnded)controller.abort()};
+        const emit=event=>{controller.signal.throwIfAborted();if(res.destroyed)throw new DOMException('Client disconnected','AbortError');if(!res.headersSent)res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});res.write(JSON.stringify(event)+'\n');};
+        res.once('close',onClose);
+        try{const result=await complete(input,{signal:controller.signal,emit});emit({type:'done',result});res.end();}
+        catch(e){if(controller.signal.aborted||res.destroyed)return;if(!res.headersSent)throw e;emit({type:'error',status:Number.isInteger(e?.status)?e.status:502,error:e?.status?String(e.message).slice(0,250):'Поток ответа прервался. Повтор не выполнялся.'});res.end();}
+        finally{res.off('close',onClose)}return;
+      }
       return json(res,404,{error:'Онлайн-маршрут не найден.'});
     }catch(e){return json(res,Number.isInteger(e?.status)&&e.status>=400&&e.status<=599?e.status:500,{error:e?.status?String(e.message).slice(0,250):'Ошибка онлайн-сервиса.'})}
   }};

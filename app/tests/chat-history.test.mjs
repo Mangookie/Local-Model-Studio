@@ -10,7 +10,7 @@ test('opt-in history is encrypted, bounded, and protected against stale device w
   assert.equal(path.dirname(dir),base);
   const marker='synthetic-private-note';
   const chat={id:'chat-1',title:'Test',model:'test-model',reasoning:false,updated:Date.now(),jobId:'do-not-save',
-    messages:[{role:'user',content:marker,model:'',hadImage:true,images:['do-not-save']}]};
+    messages:[{role:'user',content:marker,model:'',origin:'Fixture laptop',hadImage:true,images:['do-not-save']},{role:'assistant',content:'synthetic truncated',outputTruncated:true,stats:{tokens:8,seconds:1.25}},{role:'assistant',content:'synthetic interrupted',outputInterrupted:'cancelled'}]};
   try{
     const store=createChatHistory(dir);
     assert.deepEqual(await store.get(),{revision:0,chats:[]});
@@ -20,6 +20,10 @@ test('opt-in history is encrypted, bounded, and protected against stale device w
     assert.equal(one.chats[0].jobId,undefined);
     assert.equal(one.chats[0].messages[0].images,undefined);
     assert.equal(one.chats[0].messages[0].content,marker);
+    assert.equal(one.chats[0].messages[0].origin,'Fixture laptop');
+    assert.equal(one.chats[0].messages[1].outputTruncated,true);
+    assert.deepEqual(one.chats[0].messages[1].stats,{tokens:8,seconds:1.25});
+    assert.equal(one.chats[0].messages[2].outputInterrupted,'cancelled');
     assert.deepEqual(await createChatHistory(dir).get(),one);
     const disk=await fs.readFile(path.join(dir,'chat-history.enc'),'utf8');
     assert.equal(disk.includes(marker),false);
@@ -35,11 +39,19 @@ test('opt-in history is encrypted, bounded, and protected against stale device w
     assert.equal(current.revision,2);
     const empty=await store.put({revision:2,chats:[]});
     assert.deepEqual(empty,{revision:3,chats:[]});
+    assert.deepEqual(await store.ensureBackup(),{revision:2,chats:current.chats.length});
+    const previousBytes=await fs.readFile(path.join(dir,'chat-history.previous.enc'));
+    await fs.rename(path.join(dir,'chat-history.enc'),path.join(dir,'chat-history.missing-test.enc'));
+    await assert.rejects(store.get(),{status:500});
+    await assert.rejects(store.put({revision:0,chats:[]}),{status:500});
+    assert.deepEqual(await fs.readFile(path.join(dir,'chat-history.previous.enc')),previousBytes);
+    await fs.rename(path.join(dir,'chat-history.missing-test.enc'),path.join(dir,'chat-history.enc'));
     await fs.writeFile(path.join(dir,'chat-history.enc'),'corrupt');
     await assert.rejects(store.get(),{status:500});
     await assert.rejects(store.put({revision:3,chats:[]}),{status:500});
+    assert.deepEqual(await fs.readFile(path.join(dir,'chat-history.previous.enc')),previousBytes);
   }finally{
-    for(const name of ['chat-history.enc','chat-history.key'])await fs.unlink(path.join(dir,name)).catch(e=>{if(e.code!=='ENOENT')throw e});
+    for(const name of ['chat-history.enc','chat-history.key','chat-history.previous.enc'])await fs.unlink(path.join(dir,name)).catch(e=>{if(e.code!=='ENOENT')throw e});
     await fs.rmdir(dir);
   }
 });
@@ -80,7 +92,7 @@ test('pinned/archive and project move survive encrypted revision sync; stale del
     assert.equal(disk.includes('pinned'),false);
     assert.equal(disk.includes('new-project'),false);
   }finally{
-    for(const name of ['chat-history.enc','chat-history.key'])await fs.unlink(path.join(dir,name)).catch(e=>{if(e.code!=='ENOENT')throw e});
+    for(const name of ['chat-history.enc','chat-history.key','chat-history.previous.enc'])await fs.unlink(path.join(dir,name)).catch(e=>{if(e.code!=='ENOENT')throw e});
     await fs.rmdir(dir);
   }
 });
@@ -95,5 +107,5 @@ test('attachment references survive sync without bytes and reject traversal',asy
  const saved=await history.put({revision:0,chats:[chat]});assert.deepEqual(saved.chats[0].messages[0].attachmentRefs,[ref,lib]);assert.equal(saved.chats[0].messages[0].images,undefined);
  assert.deepEqual((await createChatHistory(dir).get()).chats[0].messages[0].attachmentRefs,[ref,lib]);
  for(const bad of [{...ref,path:'../private.png'},{...ref,name:'../x'},{...lib,category:'../secret'},{...lib,size:1e10}])await assert.rejects(history.put({revision:1,chats:[{...chat,messages:[{role:'user',content:'synthetic',attachmentRefs:[bad]}]}]}),{status:400});
- }finally{for(const n of ['chat-history.enc','chat-history.key'])await fs.unlink(path.join(dir,n)).catch(e=>{if(e.code!=='ENOENT')throw e});await fs.rmdir(dir)}
+ }finally{for(const n of ['chat-history.enc','chat-history.key','chat-history.previous.enc'])await fs.unlink(path.join(dir,n)).catch(e=>{if(e.code!=='ENOENT')throw e});await fs.rmdir(dir)}
 });

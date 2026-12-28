@@ -1,22 +1,15 @@
-param([switch]$SelfTest,[switch]$RenderPreview,[switch]$LifecycleTest,[string]$PreviewDirectory)
+﻿param([switch]$SelfTest,[switch]$RenderPreview,[switch]$LifecycleTest,[string]$PreviewDirectory)
 $ErrorActionPreference='Stop'
 try{[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{}
 $root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $iconPath=Join-Path $PSScriptRoot 'LocalAIStudio.ico'
 $manager=Join-Path $PSScriptRoot 'Manage-LocalAI.ps1'
-$starter=Join-Path $root 'Start-LocalAI.ps1'
+$starter=Join-Path $root 'scripts\runtime\Start-LocalAI.ps1'
 $psHost=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $baseUrl='http://127.0.0.1:8787'
-$phoneUrl=''
-$remoteFile=Join-Path $root 'data\remote-url.txt'
-$remoteCandidate=$env:LOCAL_AI_REMOTE_URL
-if(!$remoteCandidate -and (Test-Path -LiteralPath $remoteFile)){
-    $remoteCandidate=[IO.File]::ReadAllText($remoteFile).Trim()
-}
-$remoteUri=$null
-if($remoteCandidate -and [Uri]::TryCreate($remoteCandidate,[UriKind]::Absolute,[ref]$remoteUri) -and $remoteUri.Scheme -eq 'https' -and !$remoteUri.UserInfo -and !$remoteUri.Query -and !$remoteUri.Fragment){
-    $phoneUrl=$remoteUri.AbsoluteUri
-}
+. (Join-Path $PSScriptRoot 'Controller-Operation.ps1')
+. (Join-Path $PSScriptRoot 'Studio-BrowserUrl.ps1')
+$phoneUrl=Get-StudioRemoteUrl -Root $root
 if(-not $SelfTest){
 # One launcher instance in this Windows session.
 $created=$false
@@ -384,14 +377,10 @@ function Begin-Operation([string]$kind){
         $file=if($kind -eq 'Start'){$starter}else{$manager}
         $arguments='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$file+'"'
         if($kind -ne 'Start'){$arguments+=' -Action '+$kind}
-        $info=[Diagnostics.ProcessStartInfo]::new($psHost,$arguments);$info.WorkingDirectory=$root;$info.CreateNoWindow=$true;$info.UseShellExecute=$false
-        $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true;$info.StandardOutputEncoding=[Text.UTF8Encoding]::new($false);$info.StandardErrorEncoding=[Text.UTF8Encoding]::new($false)
-        $p=[Diagnostics.Process]::new();$p.StartInfo=$info
-        if(-not $p.Start()){throw 'Не удалось запустить сценарий.'}
-        $script:op=@{Kind=$kind;Process=$p;Out=$p.StandardOutput.ReadToEndAsync();Err=$p.StandardError.ReadToEndAsync();Started=[DateTime]::UtcNow}
+        $script:op=Start-StudioController $psHost $arguments $root $kind
         $script:lastRefresh=[DateTime]::UtcNow
         if($kind -in @('Start','Stop')){$script:transitionKind=$kind;$script:transitionUntil=[DateTime]::UtcNow.AddSeconds(150);Set-BusyIndicator $true}
-        if($kind -eq 'Start'){$overall.Text='Запуск сервисов…';$heroDot.Fill=$accent;Set-Note 'Существующие службы не перезапускаются.'}
+        if($kind -eq 'Start'){$overall.Text='Запуск сервисов…';$heroDot.Fill=$accent;$detail.Text='Проверяю запуск веб-сервиса.';Set-Note 'Существующие службы не перезапускаются.'}
         if($kind -eq 'Stop'){$overall.Text='Остановка сервисов…';$heroDot.Fill=$accent}
     }catch{Set-Note 'Не удалось запустить проверку или управление.' -ErrorState;$script:op=$null;$script:transitionKind=$null;Set-BusyIndicator $false}
     Update-Buttons
@@ -405,7 +394,7 @@ function Begin-Stop{
 }
 function Open-Site{
     if($open.IsEnabled){
-        try{Start-Process $baseUrl;Set-Note 'Сайт открыт в браузере по локальному адресу.'}catch{Set-Note 'Не удалось открыть браузер.' -ErrorState}
+        try{Start-Process (Resolve-StudioBrowserUrl -Root $root -LocalUrl $baseUrl);Set-Note 'Studio открыт в браузере.'}catch{Set-Note 'Не удалось открыть браузер.' -ErrorState}
     }
 }
 function Copy-PhoneAddress{
@@ -536,8 +525,8 @@ $timer.add_Tick({
         if($script:copiedKey -and [DateTime]::UtcNow -ge $script:copyExpiry){Clear-Key}
         if($script:op){
             $o=$script:op
-            if($o.Process.HasExited -and $o.Out.IsCompleted -and $o.Err.IsCompleted){
-                $exitCode=$o.Process.ExitCode;$out=$o.Out.Result;$kind=$o.Kind;$o.Process.Dispose();$script:op=$null
+            if(Test-StudioControllerComplete $o){
+                $kind=$o.Kind;$script:op=$null;$result=Complete-StudioController $o;$exitCode=$result.ExitCode;$out=$result.Output
                 if($kind -eq 'Status'){
                     if($exitCode -eq 0){
                         $rows=($out.Trim()|ConvertFrom-Json)
@@ -561,7 +550,14 @@ $timer.add_Tick({
                     Begin-Operation 'Status'
                 }
                 Update-Buttons
-            }elseif(([DateTime]::UtcNow-$o.Started).TotalSeconds -gt 80){Set-Note 'Сценарий ещё выполняется; повторная команда заблокирована.' -ErrorState}
+            }elseif(Test-StudioControllerTimeout $o){
+                $kind=$o.Kind;$script:op=$null
+                Stop-StudioController $o
+                $script:transitionKind=$null;Set-BusyIndicator $false
+                if($kind -eq 'Status'){throw 'Истекло время проверки статуса.'}
+                Set-Note 'Истекло время команды. Перепроверяю фактическое состояние служб.' -ErrorState
+                $script:services=@();Begin-Operation 'Status';Update-Buttons
+            }
         }elseif(([DateTime]::UtcNow-$script:lastRefresh).TotalSeconds -ge $(if($script:transitionKind){3}elseif($form.IsVisible){12}else{30})){Begin-Operation 'Status'}
     }catch{
         $script:services=@();$script:transitionKind=$null;Set-BusyIndicator $false;$overall.Text='Статус недоступен';$heroDot.Fill=$red;$detail.Text='Обновите статус; управление временно отключено.';$hero.SetResourceReference([Windows.Controls.Border]::BorderBrushProperty,'ErrorEdge');Set-Note 'Не удалось проверить службы. Нажмите «Обновить статус».' -ErrorState

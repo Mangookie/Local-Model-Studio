@@ -46,3 +46,37 @@
 
 /* Server project navigator; independent of the full Projects workspace. */
 .px-sidebar-projects{border:1px solid var(--border,#3b424d);border-radius:11px;background:color-mix(in srgb,var(--panel-2,#232833) 80%,transparent);padding:9px;min-width:0;max-width:100%;margin-block:5px}.px-sidebar-projects summary{display:flex;align-items:center;justify-content:space-between;gap:7px;cursor:pointer;min-height:32px;font-size:12px;font-weight:650;color:var(--text);list-style:none}.px-sidebar-projects summary::-webkit-details-marker{display:none}.px-sidebar-projects summary:after{content:"";width:7px;height:7px;border-right:1px solid var(--muted);border-bottom:1px solid var(--muted);transform:rotate(-45deg);flex:0 0 auto}.px-sidebar-projects[open] summary:after{transform:rotate(45deg)}.px-sidebar-projects summary .ui-part-label{margin-right:auto}.px-sidebar-count{color:var(--muted);font-size:11px}.px-sidebar-projects .ui-part-icon{width:16px;height:16px;flex-shrink:0}.px-sidebar-projects .ui-part-label{display:flex;align-items:center;gap:7px;min-width:0}.px-sidebar-project-body{display:grid;gap:7px;min-width:0;padding-top:6px}.px-sidebar-project-list{max-height:clamp(100px,25vh,250px);overflow:auto;display:grid;gap:3px;min-width:0}.px-sidebar-project-row{display:flex;align-items:stretch;min-width:0;gap:4px}.px-sidebar-group{font-size:10px;font-weight:650;color:var(--muted);padding:4px;overflow-wrap:anywhere}.px-sidebar-projects .px-sidebar-select,.px-sidebar-projects .px-sidebar-new,.px-sidebar-projects .px-sidebar-action{min-width:0;min-height:36px;border:1px solid transparent;background:transparent;color:var(--muted);padding:7px;border-radius:8px;box-shadow:none;transform:none;font-size:12px}.px-sidebar-projects .px-sidebar-select{flex:1;justify-content:flex-start;text-align:left;overflow-wrap:anywhere;white-space:normal}.px-sidebar-projects .px-sidebar-new{flex:0 0 34px;justify-content:center}.px-sidebar-projects .px-sidebar-select[aria-current=true],.px-sidebar-projects button:hover{border-color:color-mix(in srgb,var(--accent,#c5a17b) 35%,var(--border));background:color-mix(in srgb,var(--accent,#c5a17b) 8%,var(--panel));color:var(--text);filter:none;box-shadow:none;transform:none}.px-sidebar-status{font-size:11px;color:var(--muted);overflow-wrap:anywhere}.px-sidebar-status:empty{display:none}.px-sidebar-actions{display:flex;gap:4px;flex-wrap:wrap}.px-sidebar-projects .px-sidebar-action{flex:1 1 80px;justify-content:center;border-color:var(--border);font-size:11px}.agent-compose .px-sidebar-project-list{max-height:180px}@media(max-width:420px){.px-sidebar-projects .px-sidebar-select,.px-sidebar-projects .px-sidebar-new,.px-sidebar-projects .px-sidebar-action{min-height:44px}.px-sidebar-project-list{max-height:27vh}}
+
+.px-device-filter{margin:5px 0 9px;border:1px solid var(--line,#59463c);border-radius:10px;padding:7px 9px;font-size:12px;min-width:0}.px-device-filter summary{cursor:pointer;color:var(--muted,#bda99b);font-weight:600}.px-device-filter-body{display:grid;gap:7px;margin-top:9px}.px-device-filter-actions{display:flex;gap:5px;flex-wrap:wrap}.px-device-filter-actions button{font-size:11px;padding:5px 7px;min-height:28px}.px-device-filter-row{display:flex;gap:8px;align-items:center;min-height:28px;overflow-wrap:anywhere;cursor:pointer}.px-device-filter-row input{margin:0;width:15px;height:15px;accent-color:var(--accent,#d9a88f);flex:0 0 auto}.px-device-filter-body small{line-height:1.4}.history-sync-row .sync-button{width:100%}
+
+.px-device-filter-actions button{background:transparent!important;color:var(--text,#eee0d7)!important;border:1px solid var(--line,#59463c)!important;border-radius:8px}.px-device-filter-actions button:hover{background:var(--surface,#3a2c25)!important}.px-device-filter-body small{color:var(--muted,#bda99b)}.px-device-filter-row input{cursor:pointer}
+
+.px-knowledge-grid{align-items:start}.px-knowledge-grid .px-panel{display:flex;flex-direction:column;gap:12px}
+.px-knowledge-grid .px-toolbar{margin:0}.px-knowledge-grid .px-rules-input{min-height:240px;resize:vertical;max-width:100%}
+.px-knowledge-grid .px-knowledge-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:3px}
+.px-knowledge-grid .px-skill-templates{border:1px solid var(--border);border-radius:10px;padding:9px;display:grid;gap:8px}
+.px-knowledge-grid .px-skill-templates[hidden]{display:none!important}.px-knowledge-grid .px-skill-templates summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:600}
+.px-knowledge-grid .px-skill-templates:not([open])>:not(summary){display:none}.px-knowledge-grid .px-skill-templates select{width:100%;margin-bottom:7px}
+.px-knowledge-grid .px-skill-templates p{margin:6px 0}.px-knowledge-grid .px-skill-list{min-height:0;max-height:unset}
+.px-knowledge-grid .px-knowledge-actions button{flex:0 1 auto;min-width:0}
+@media(max-width:760px){.px-knowledge-grid .px-knowledge-actions button{flex:1 1 130px}.px-knowledge-grid .px-rules-input{min-height:190px}}
+
+/* The two editors have the same bottom edge; their action rows align on desktop. */
+.px-knowledge-grid{align-items:stretch}
+.px-knowledge-grid>.px-panel{height:100%;min-width:0;box-sizing:border-box}
+.px-knowledge-grid .px-rules-input{flex:1 1 auto}
+.px-knowledge-grid .px-skill-list{flex:1 1 auto}
+.px-knowledge-grid .px-knowledge-actions{margin-top:auto;flex:none;align-items:center}
+@media(max-width:760px){.px-knowledge-grid>.px-panel{height:auto}.px-knowledge-grid .px-rules-input,.px-knowledge-grid .px-skill-list{flex:none}}
+
+.px-detail-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+.px-detail-header>div:first-child{min-width:150px;flex:1 1 160px}
+.px-detail-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%;margin-left:auto}
+.px-detail-actions>button{flex:0 1 auto;min-height:42px;white-space:normal}
+@media(max-width:760px){.px-detail-header{gap:10px}.px-detail-actions{width:100%;margin-left:0;justify-content:flex-start}.px-detail-actions>button{flex:1 1 130px;justify-content:center}}
+
+/* Let the grid, not percentage-height children, determine their shared height. */
+.px-knowledge-grid{align-items:stretch!important;grid-auto-rows:1fr}
+.px-knowledge-grid>.px-panel{height:auto!important;align-self:stretch!important;margin:0;min-width:0;box-sizing:border-box}
+.px-knowledge-grid .px-rules-input,.px-knowledge-grid .px-skill-list{flex:1 1 auto}
+.px-knowledge-grid .px-knowledge-actions{margin-top:auto;flex:none}

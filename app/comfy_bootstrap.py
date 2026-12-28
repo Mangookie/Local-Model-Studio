@@ -8,7 +8,7 @@ import av
 import scipy.stats
 
 root = Path(__file__).resolve().parent.parent
-comfy = root / "tools" / "ComfyUI_windows_portable" / "ComfyUI"
+comfy = root / "local-ai" / "tools" / "ComfyUI_windows_portable" / "ComfyUI"
 main = comfy / "main.py"
 sys.path.insert(0, str(comfy))
 sys.argv[0] = str(main)

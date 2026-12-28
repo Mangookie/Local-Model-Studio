@@ -25,6 +25,13 @@ test('real HTTP workspace results survive restart; exact idempotency and private
   code=code.replace('const queue = [];',"jobs.set('beef0000-0000-4000-8000-000000000001',{id:'beef0000-0000-4000-8000-000000000001',kind:'image',state:'running',created:Date.now(),request:{historyScope:'workspace'}});const queue = [];");
   code=code.replace('async function recordJobHistory(job){return historySerial(async()=>{','async function recordJobHistory(job){return historySerial(async()=>{await new Promise(r=>setTimeout(r,700));');
   const failRequest='bbbbbbbb-1111-4111-8111-111111111111';code=code.replace('const receipt=await workspaceArchive.add(publicJob(job,true));','if(job.request?.clientRequestId===\"'+failRequest+'\")throw Error(\"Synthetic archive write failure\");const receipt=await workspaceArchive.add(publicJob(job,true));');
+  // Use synthetic media execution only in this isolated fixture. The real
+  // gateway still computes route, parameters, job receipts and history.
+  code=code.replace('async function modelStatus({fresh=false}={}) {','async function modelStatus({fresh=false}={}) { return catalog.map(m=>({...m,installed:true,validation:{state:"passed"}}));');
+  code=code.replace('async function runImage(input, job, video=false) {','async function runImage(input, job, video=false) { if(input.prompt==="fixture-cat. Стиль: акварель"){const file=job.id+".png";await fs.writeFile(path.join(outputs,file),Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=","base64"));return {file,width:1,height:1};}');
+
+  code=code.replace('async function runAudio(kind,input,job) {','async function runAudio(kind,input,job) { if(kind==="speech"&&input.prompt==="Привет, тест."&&input.speechCompare===true){const file=job.id+".wav";await fs.writeFile(path.join(outputs,file),Buffer.from("synthetic speech comparison"));return {file,speech:{language:"ru",requestedLanguage:"auto",engine:"silero-multi",voice:"aidar,baya,ru_alexandr",mixedScript:false,comparison:true,segments:[{voice:"aidar",label:"Айдар",startSeconds:0,durationSeconds:1},{voice:"baya",label:"Бая",startSeconds:1.5,durationSeconds:1},{voice:"ru_alexandr",label:"Александр",startSeconds:3,durationSeconds:1}]}};}');
+
   await fs.writeFile(path.join(dir,'server.mjs'),code);
   async function start(){child=spawn(process.execPath,[path.join(dir,'server.mjs')],{cwd:fixture,windowsHide:true,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d.toString().slice(0,2000));child.stderr.on('data',d=>log+=d.toString().slice(0,2000));for(let i=0;i<80;i++){try{if((await fetch(url+'/healthz')).ok)return}catch{}await wait(100)}throw Error('Fixture gateway failed to start: '+log.slice(0,4000))}
   async function stop(){if(child&&child.exitCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited}child=null}
@@ -93,5 +100,40 @@ test('real HTTP workspace results survive restart; exact idempotency and private
   assert.ok(!(await (await fetch(url+'/v1/jobs',{headers})).json()).some(j=>j.id===first.id||j.id===second.id));
   assert.equal((await fetch(url+'/v1/jobs/'+first.id,{headers})).status,404);
   assert.equal(engineCalls,0); // calculator path did not load any AI model
+  // A media result commissioned in ordinary chat goes to the same workflow
+  // entry point, remains visible from the chat job, and has a sanitized tool receipt.
+  const mediaPrompt='Создай изображение: fixture-cat. Стиль: акварель',mediaChatId=crypto.randomUUID();
+  const media=await submit({mode:'quick',priority:'balanced',prompt:mediaPrompt,userPrompt:mediaPrompt,historyScope:'chat',clientRequestId:mediaChatId});
+  const completed=await finished(media.id);assert.equal(completed.state,'done');assert.equal(completed.result.planSource,'direct_media');
+  const artifact=completed.result.steps[0].result.file;
+  const imageHistory=await (await fetch(url+'/v1/jobs?scope=image&limit=20',{headers})).json();
+  const mediaRow=imageHistory.rows.find(j=>j.request?.mediaReceipt);assert.ok(mediaRow);assert.notEqual(mediaRow.id,media.id);
+  const archivedMedia=await (await fetch(url+'/v1/jobs/'+mediaRow.id,{headers})).json();assert.deepEqual(archivedMedia.result,{file:artifact,width:1,height:1});
+  assert.equal(archivedMedia.request.prompt,undefined);assert.equal(archivedMedia.request.clientRequestId,undefined);
+  const actualFile=await fetch(url+'/v1/files/'+artifact,{headers});assert.equal(actualFile.status,200);
+  assert.equal((await fetch(url+'/v1/files/'+artifact)).status,401);
+  const payloadBytes=Buffer.from(await actualFile.arrayBuffer());assert.deepEqual(payloadBytes,await fs.readFile(path.join(fixture,'data','outputs',artifact)));
+  assert.equal(archivedMedia.resultAvailable,true);
+  const exported=await fetch(url+'/v1/exchange/save-result',{method:'POST',headers,body:JSON.stringify({file:archivedMedia.result.file,name:'chat-media-fixture.png'})});assert.equal(exported.status,201);
+  assert.deepEqual(await fs.readFile(path.join(fixture,'Files To(or)Frow Local Model','From Local Model','chat-media-fixture.png')),payloadBytes);
+
+  await stop();await start();
+  assert.equal((await fetch(url+'/v1/jobs/'+media.id,{headers})).status,404);
+  assert.equal((await fetch(url+'/v1/jobs/'+mediaRow.id,{headers})).status,200);
+  const shared=await fetch(url+'/v1/jobs/history/delete',{method:'POST',headers,body:JSON.stringify({scope:'image',ids:[mediaRow.id],deleteOutputs:true,device:'host'})});assert.equal(shared.status,409);
+  const record=await fetch(url+'/v1/jobs/history/delete',{method:'POST',headers,body:JSON.stringify({scope:'image',ids:[mediaRow.id]})});assert.equal(record.status,200);
+  assert.equal((await fs.stat(path.join(fixture,'data','outputs',artifact))).isFile(),true);
+  const naturalPrompt='Смотри, я хочу, чтобы ты сделал мне звучку вот этой фразы различными голосами, которые сам выберешь.\nПривет, тест.';
+  const speechJob=await submit({mode:'quick',priority:'balanced',prompt:naturalPrompt,userPrompt:naturalPrompt,historyScope:'chat',clientRequestId:crypto.randomUUID()});
+  const speechDone=await finished(speechJob.id);assert.equal(speechDone.state,'done');assert.equal(speechDone.result.planSource,'direct_media');
+  assert.equal(speechDone.result.steps[0].result.speech.segments.length,3);assert.match(speechDone.result.text,/0:00 · Айдар/);assert.match(speechDone.result.text,/0:03 · Александр/);
+  assert.match(speechDone.result.text,/Привет, тест/);assert.ok(!speechDone.result.text.includes('которые сам выберешь'));
+  const speechRows=await(await fetch(url+'/v1/jobs?scope=speech&limit=99',{headers})).json();
+  const speechReceipt=speechRows.rows.find(row=>row.request?.mediaReceipt&&row.selection?.model==='silero-ru');assert.ok(speechReceipt);
+  const savedSpeech=await(await fetch(url+'/v1/jobs/'+speechReceipt.id,{headers})).json();
+  assert.equal(savedSpeech.result.speech.comparison,true);assert.equal(savedSpeech.result.speech.segments.length,3);
+  assert.equal(savedSpeech.result.file,speechDone.result.steps[0].result.file);assert.equal(savedSpeech.result.text,undefined);assert.ok(!JSON.stringify(savedSpeech).includes('Привет, тест.'));
+
+
  }finally{if(child&&child.exitCode===null){child.kill();await new Promise(r=>child.once('exit',r))}await new Promise(r=>mock.close(r));const real=await fs.realpath(fixture);assert.equal(path.dirname(real),base);assert.match(path.basename(real),/^studio-workspace-http-test-/);await fs.rm(real,{recursive:true,force:true})}
 });

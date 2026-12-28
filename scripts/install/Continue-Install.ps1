@@ -1,15 +1,15 @@
 param([int]$MediaProcess,[int]$TextProcess,[int]$VideoProcess)
 $ErrorActionPreference='Continue'
-$root=$PSScriptRoot
+$root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
 $log=Join-Path $root 'logs\completion.log'
 function Save($text){Add-Content -LiteralPath $log "$(Get-Date -Format s) $text"}
 foreach ($processId in @($MediaProcess,$VideoProcess)) {
     if ($processId -gt 0) { Wait-Process -Id $processId -ErrorAction SilentlyContinue }
 }
 Save 'Initial background downloads finished. Checking missing components.'
-& (Join-Path $root 'Install-LocalAI.ps1') -SkipOllamaArchive -SkipModelPulls
-& (Join-Path $root 'Install-VideoTools.ps1')
-& (Join-Path $root 'Start-LocalAI.ps1')
+& (Join-Path $root 'scripts\install\Install-LocalAI.ps1') -SkipOllamaArchive -SkipModelPulls
+& (Join-Path $root 'scripts\install\Install-VideoTools.ps1')
+& (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1')
 if($TextProcess -gt 0){Wait-Process -Id $TextProcess -ErrorAction SilentlyContinue}
 try {
     $key=(Get-Content -LiteralPath (Join-Path $root 'data\access-token.txt') -Raw).Trim()

@@ -22,7 +22,7 @@ const fileSafe=async file=>{try{const st=await fs.lstat(file);return st.isFile()
 const dirs=async file=>{try{const st=await fs.lstat(file);if(st.isSymbolicLink()||!st.isDirectory())return [];return await fs.readdir(file,{withFileTypes:true});}catch{return [];}};
 const modelSize=bytes=>bytes>0?(bytes/GiB).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ГиБ':'—';
 export async function scanOllamaModels(root){
-  const registry=path.join(root,'models','ollama','manifests','registry.ollama.ai');
+  const registry=path.join(root,'local-ai','models','ollama','manifests','registry.ollama.ai');
   const results=[];
   for(const ns of (await dirs(registry)).slice(0,MAX)){
     if(!ns.isDirectory()||ns.isSymbolicLink()||! /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(ns.name))continue;
@@ -43,7 +43,7 @@ export async function scanOllamaModels(root){
           const objects=[manifest.config,...layers];let bytes=0,complete=true;
           for(const obj of objects){
             if(!obj||!/^sha256:[a-f0-9]{64}$/.test(obj.digest)||!Number.isSafeInteger(obj.size)||obj.size<0){complete=false;break;}
-            const blob=await fileSafe(path.join(root,'models','ollama','blobs',obj.digest.replace(':','-')));
+            const blob=await fileSafe(path.join(root,'local-ai','models','ollama','blobs',obj.digest.replace(':','-')));
             if(!blob||blob.size!==obj.size){complete=false;break;}
             bytes+=obj.size;
           }
@@ -55,7 +55,7 @@ export async function scanOllamaModels(root){
   return results;
 }
 export async function scanImageModels(root){
-  const base=path.join(root,'tools','ComfyUI_windows_portable','ComfyUI','models','checkpoints');
+  const base=path.join(root,'local-ai','tools','ComfyUI_windows_portable','ComfyUI','models','checkpoints');
   const rows=[];
   for(const entry of (await dirs(base)).slice(0,MAX)){
     if(!entry.isFile()||entry.isSymbolicLink())continue;

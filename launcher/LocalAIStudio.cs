@@ -62,7 +62,7 @@ namespace LocalAI.Launcher {
                 }
             } catch { return false; }
         }
-        public static void Start() { RunScript("Start-LocalAI.ps1",""); }
+        public static void Start() { RunScript(@"scripts\runtime\Start-LocalAI.ps1",""); }
         public static void Stop() { RunScript(@"launcher\Manage-LocalAI.ps1"," -Action Stop"); }
     }
 
@@ -225,7 +225,7 @@ namespace LocalAI.Launcher {
         static int Main(string[] args) {
             if(args.Length==1 && args[0]=="--self-test") {
                 try{
-                    if(!File.Exists(Path.Combine(Runtime.Root,"Start-LocalAI.ps1")))return 3;
+                    if(!File.Exists(Path.Combine(Runtime.Root,@"scripts\runtime\Start-LocalAI.ps1")))return 3;
                     using(var icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)){if(icon==null)return 4;}
                     var state=Runtime.Status();
                     return state.Length==3?0:5;

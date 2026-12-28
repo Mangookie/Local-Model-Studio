@@ -3,7 +3,8 @@ param([switch]$VerifyArchiveRestart)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
-$evidence=Join-Path $root 'STUDIO-AUDIT-EVIDENCE-20261224'
+$evidence=Join-Path $root 'data\qa\STUDIO-AUDIT-EVIDENCE-20261224'
+if(!(Test-Path -LiteralPath $evidence)){New-Item -ItemType Directory -Force -Path $evidence|Out-Null}
 # Preserve the original audit evidence on subsequent runs.
 if(!(Test-Path -LiteralPath $evidence)){New-Item -ItemType Directory -Path $evidence|Out-Null}
 $evidenceInfo=Get-Item -LiteralPath $evidence;if(!$evidenceInfo.PSIsContainer-or ($evidenceInfo.Attributes-band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe evidence directory'}
@@ -83,7 +84,7 @@ try{
  if($VerifyArchiveRestart){
   $null=Empty-Queue
   & (Join-Path $root 'launcher\Manage-LocalAI.ps1') -Action Stop
-  & (Join-Path $root 'Start-LocalAI.ps1')
+  & (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1')
   $ready=$false;for($i=0;$i-lt 30;$i++){try{if((Invoke-WebRequest -UseBasicParsing "$base/healthz" -TimeoutSec 3).StatusCode-eq 200){$ready=$true;break}}catch{};Start-Sleep -Seconds 1};if(!$ready){throw 'Local health after restart failed'}
   $archived=Invoke-RestMethod "$base/v1/jobs/$($j.id)" -Headers $headers -TimeoutSec 6
   if(!$archived.archived-or $archived.state-ne 'done'-or $archived.result.text-ne $j.result.text-or $archived.model-ne 'local-exact-calculator'){throw 'Exact archive restore failed'}

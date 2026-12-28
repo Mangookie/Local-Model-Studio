@@ -7,8 +7,8 @@ $session=(Get-Process -Id $PID).SessionId
 $nodeCommand=Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 $definitions=@(
     @{Name='Studio';Port=8787;Exe='node.exe';ExpectedPath=$nodeCommand.Source},
-    @{Name='Ollama';Port=11434;Exe='ollama.exe';ExpectedPath=(Join-Path $root 'tools\ollama\ollama.exe')},
-    @{Name='ComfyUI';Port=8188;Exe='python.exe';ExpectedPath=(Join-Path $root 'tools\ComfyUI_windows_portable\python_embeded\python.exe')}
+    @{Name='Ollama';Port=11434;Exe='ollama.exe';ExpectedPath=(Join-Path $root 'local-ai\tools\ollama\ollama.exe')},
+    @{Name='ComfyUI';Port=8188;Exe='python.exe';ExpectedPath=(Join-Path $root 'local-ai\tools\ComfyUI_windows_portable\python_embeded\python.exe')}
 )
 function Match-Command($d,$detail) {
     if($detail.Name -ine $d.Exe -or -not $detail.ExecutablePath -or -not $detail.CommandLine){return $false}
@@ -19,7 +19,7 @@ function Match-Command($d,$detail) {
         return $cmd -match ('^\s*(?:"[^"]+"|\S+)\s+(?:"'+$script+'"|'+$script+')\s*$')
     }
     if($d.Name -eq 'Ollama'){return $cmd -match '^\s*(?:"[^"]+"|\S+)\s+serve\s*$'}
-    return ($cmd -match '^\s*(?:"[^"]+"|\S+)\s+-s\s+(?:"?\.\.\\\.\.\\app\\comfy_bootstrap\.py"?)\s+' -and $cmd -match '(^|\s)--listen\s+127\.0\.0\.1(\s|$)' -and $cmd -match '(^|\s)--port\s+8188(\s|$)')
+    return ($cmd -match '^\s*(?:"[^"]+"|\S+)\s+-s\s+(?:"?\.\.\\\.\.\\\.\.\\app\\comfy_bootstrap\.py"?)\s+' -and $cmd -match '(^|\s)--listen\s+127\.0\.0\.1(\s|$)' -and $cmd -match '(^|\s)--port\s+8188(\s|$)')
 }
 function Find-Service($d){
     $listeners=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq $d.Port)

@@ -28,22 +28,41 @@ try{
 
 
 
- await evaluate("window.fixtureSpellCalls=0;const realFetch=window.fetch;window.fetch=async (u,o={})=>{if(String(u)==='/v1/spellcheck'){window.fixtureSpellCalls++;const text=JSON.parse(o.body).text,words=[['Превет','Привет','ru'],['Helo','Hello','en']];const errors=words.flatMap(([word,replacement,language])=>{const start=text.indexOf(word);return start<0?[]:[{start,length:word.length,suggestions:[replacement],language}]});return new Response(JSON.stringify({errors,languages:['ru','en'],limited:false}),{headers:{'Content-Type':'application/json'}})}return realFetch(u,o)};go('chat');true");
+ await evaluate("window.fixtureSpellCalls=0;const realFetch=window.fetch;window.fetch=async (u,o={})=>{if(String(u)==='/v1/spellcheck'){window.fixtureSpellCalls++;await new Promise(r=>setTimeout(r,500));const text=JSON.parse(o.body).text,words=[['Превет','Привет','ru'],['Helo','Hello','en']];const errors=words.flatMap(([word,replacement,language])=>{const start=text.indexOf(word);return start<0?[]:[{start,length:word.length,suggestions:[replacement],language}]});return new Response(JSON.stringify({errors,languages:['ru','en'],limited:false}),{headers:{'Content-Type':'application/json'}})}return realFetch(u,o)};go('chat');true");
  await until("!!document.querySelector('.chat-composer textarea')&&!!document.querySelector('.studio-spell-mirror')");
- await evaluate("activeChatView.setDraft('Превет Helo, как дела?');true");
+ await evaluate("activeChatView.setDraft('Превет Helo, как дела?');true");await wait(250);await evaluate("window.beforeSpellBounds=[...document.querySelectorAll('.composer-add-tools button,.composer-send-tools button')].map(b=>[Math.round(b.getBoundingClientRect().left),Math.round(b.getBoundingClientRect().top)]);true");
  await until("document.querySelectorAll('.studio-spell-error').length===2");
+ assert.equal(await evaluate("document.querySelector('.studio-spell-status').parentElement===document.querySelector('.studio-composer-rail')&&getComputedStyle(document.querySelector('.studio-composer-rail')).position==='absolute'"),true,'badge is attached to side rail, not the toolbar layout');
+ assert.ok(await evaluate("(()=>{const b=document.querySelector('.studio-spell-status').getBoundingClientRect(),c=document.querySelector('.chat-composer').getBoundingClientRect();return b.top>=c.top&&b.top-c.top<=16})()"),'desktop badge is anchored near upper edge');
+ const bounds=await evaluate("({before:window.beforeSpellBounds,after:[...document.querySelectorAll('.composer-add-tools button,.composer-send-tools button')].map(b=>[Math.round(b.getBoundingClientRect().left),Math.round(b.getBoundingClientRect().top)])})");assert.deepEqual(bounds.after,bounds.before,'No controls move when spelling findings appear');
+ await evaluate("activeChatView.setDraft('Превет Helo, как дела? Ещё');true");
+ assert.equal(await evaluate("document.querySelectorAll('.studio-spell-error').length"),2,'Known errors survive typing immediately');
+ await evaluate("activeChatView.setDraft('Превет Helo, как дела?');true");
  const layouts=[];
  for(const [w,h] of [[1440,900],[390,844],[320,680]]){
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile:w<500,deviceScaleFactor:1});await wait(250);
   const x=await evaluate(`(()=>{const t=document.querySelector('.chat-composer textarea'),m=document.querySelector('.studio-spell-mirror'),b=document.querySelector('.studio-spell-status'),a=t.getBoundingClientRect(),r=m.getBoundingClientRect(),s=b.getBoundingClientRect();return {w:innerWidth,dx:Math.abs(a.left-r.left),dy:Math.abs(a.top-r.top),tw:t.clientWidth,mw:r.width,th:t.clientHeight,mh:r.height,marks:m.querySelectorAll('.studio-spell-error').length,visible:!m.hidden,button:s.height,buttonRight:s.right,overflow:document.documentElement.scrollWidth>innerWidth}})()`);
   assert.ok(x.visible&&x.marks===2&&x.dx<2&&x.dy<2&&Math.abs(x.tw-x.mw)<2&&Math.abs(x.th-x.mh)<2,JSON.stringify(x));assert.ok(!x.overflow&&x.buttonRight<=w+1,JSON.stringify(x));if(w<500){assert.ok(x.button>=43.9,JSON.stringify(x))}
+  assert.equal(await evaluate("(()=>{const b=document.querySelector('.studio-spell-status'),r=b.getBoundingClientRect();return b===document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)})()"),true,'badge is reachable and not clipped');
   layouts.push(x);
+  const clip=await evaluate("(()=>{const r=document.querySelector('.chat-composer').getBoundingClientRect(),x=Math.max(0,r.left-54),y=Math.max(0,r.top-58);return {x,y,width:Math.min(innerWidth-x,r.width+108),height:Math.min(innerHeight-y,r.height+70),scale:1}})()");const shot=await send('Page.captureScreenshot',{format:'png',clip});await fs.writeFile(path.join(temp,'composer-'+w+'.png'),Buffer.from(shot.data,'base64'));
  }
- await evaluate("document.querySelector('.studio-spell-status').click();true");await until("document.querySelector('.studio-spell-dialog[open]')");
+ await evaluate("(()=>{const t=document.querySelector('.chat-composer textarea');const r=document.querySelector('.studio-spell-error').getBoundingClientRect();return !t.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}))})()");await until("document.querySelector('.studio-spell-dialog[open]')");
+ assert.equal(await evaluate("document.querySelectorAll('.studio-spell-row').length"),1,'Right click only selected underlined word');
  await evaluate("Array.from(document.querySelectorAll('.studio-spell-suggestion')).find(b=>b.textContent==='Привет').click();true");await until("document.querySelectorAll('.studio-spell-error').length===1");
  assert.equal(await evaluate("document.querySelector('.chat-composer textarea').value"),'Привет Helo, как дела?');
+ await evaluate("document.querySelector('.studio-spell-status').click();true");await until("document.querySelector('.studio-spell-dialog[open]')");
+ assert.equal(await evaluate("document.querySelectorAll('.studio-spell-row').length"),1);
+ await evaluate("document.querySelector('.studio-spell-suggestion').click();true");await until("document.querySelectorAll('.studio-spell-error').length===0");
+ assert.equal(await evaluate("document.querySelector('.chat-composer textarea').value"),'Привет Hello, как дела?');
+ assert.equal(await evaluate("getComputedStyle(document.querySelector('.studio-spell-status')).display==='none'"),true,'no empty indicator or reserved space after correction');
+ await evaluate("activeChatView.setDraft('Превет Helo, как дела?');true");await until("document.querySelectorAll('.studio-spell-error').length===2");
+ await evaluate("document.querySelector('.studio-spell-status').click();true");await until("document.querySelector('.studio-spell-all')");
+ assert.equal(await evaluate("document.querySelectorAll('.studio-spell-row').length"),2);
+ await evaluate("document.querySelector('.studio-spell-all').click();true");await until("document.querySelectorAll('.studio-spell-error').length===0");
+ assert.equal(await evaluate("document.querySelector('.chat-composer textarea').value"),'Привет Hello, как дела?');
  await evaluate("go('home');true");await wait(200);assert.equal(await evaluate("!!document.querySelector('.studio-spell-mirror')"),false);
- console.log(JSON.stringify({passed:true,layouts,calls:await evaluate('window.fixtureSpellCalls'),mountedInChat:true,manualReplacement:true,disposedOnNavigation:true}));
+ console.log(JSON.stringify({passed:true,layouts,calls:await evaluate('window.fixtureSpellCalls'),screenshots:temp,mountedInChat:true,manualReplacement:true,disposedOnNavigation:true}));
 }finally{
  server.close();server.closeAllConnections();
  try{if(ws?.readyState===WebSocket.OPEN){ws.send(JSON.stringify({id:9000,method:'Browser.close'}));await wait(700);ws.close()}}catch{}

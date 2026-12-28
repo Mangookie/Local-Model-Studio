@@ -23,7 +23,7 @@ export function workspaceRequest(input,kind,{source}={}){
   const prompt=input?.prompt??input?.text??input?.input;
   if(typeof prompt==='string')meta.prompt=publicString(prompt);
   if(typeof input?.negative_prompt==='string')meta.negativePrompt=publicString(input.negative_prompt).slice(0,2000);
-  for(const name of ['model','mode','priority','projectId','voice','language','quality','intent','extension']){
+  for(const name of ['model','mode','priority','projectId','voice','language','speechEngine','quality','intent','extension']){
     if(typeof input?.[name]==='string')meta[name]=publicString(input[name]).slice(0,160);
   }
   for(const name of ['planOnly','reasoning','webEnabled','edit','deep','safeMode','fast']){
@@ -37,6 +37,42 @@ export function workspaceRequest(input,kind,{source}={}){
   const inputName=text(input?.sourceName??input?.inputName??input?.fileName,160);
   if(inputName&&!/[\\/:*?"<>|\u0000-\u001f]/.test(inputName)){meta.inputName=inputName;meta.sourceName=inputName;}
   return meta;
+}
+
+
+const chatMediaExtensions={image:'png',edit:'png',upscale:'png',speech:'wav',video:'mp4',interpolate:'mp4'};
+const mediaReceiptName=(id,step)=>{const hex=crypto.createHash('sha256').update('chat-media-receipt/v1/'+id+'/'+step).digest('hex');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-5'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+hex.slice(20,32)};
+// A media receipt is not chat history: no prompt, text output, input, context,
+// client request ID or messages are copied. Reuse the already-generated file.
+export function chatMediaReceipts(job){
+ if(job?.kind!=='workflow'||job.request?.historyScope!=='chat'||job.state!=='done'||!UUID.test(job.id||'')||!Number.isSafeInteger(job.finished)||!Array.isArray(job.result?.steps))return [];
+ const receipts=[],seen=new Set();
+ for(const step of job.result.steps){
+   if(step?.state!=='done'||!plain(step.result)||step.result.safetyFiltered)continue;
+   const task=step.task,ext=chatMediaExtensions[task],privateText=task==='ocr'||task==='transcription';
+   if(!ext&&!privateText)continue;
+   const file=step.result.file;
+   if(ext&&(typeof file!=='string'||!file.endsWith('.'+ext)||!UUID.test(file.slice(0,-ext.length-1))))continue;
+   const key=task+'/'+(privateText?step.id||receipts.length:file);
+   if(seen.has(key))continue;seen.add(key);
+   const kind=task==='edit'?'image':task,model=publicString(step.actualModel||step.selection?.model||job.model)?.slice(0,160);
+   const selection={task:kind,model,label:publicString(step.actualLabel||step.selection?.label||model)?.slice(0,160)};
+   const result=privateText?{text:'Распознавание выполнено в чате. Распознанный текст хранится только в чате.'}:{file};
+   if(!privateText)for(const name of ['width','height','scale','fps','inputFps','frames','duration','seed']){
+      const value=step.result[name];if(typeof value==='number'&&Number.isFinite(value))result[name]=value;
+   }
+   if(kind==='speech'&&plain(step.result.speech)){
+      const v=step.result.speech;
+      if(['ru','en'].includes(v.language)&&['windows-sapi','silero-v5-ru','silero-v5-cis','silero-v3-en','silero-multi'].includes(v.engine)&&typeof v.voice==='string'&&v.voice.length<=400){
+        result.speech={language:v.language,engine:v.engine,voice:publicString(v.voice)};
+        if(v.comparison===true&&Array.isArray(v.segments)&&v.segments.length<=24&&v.segments.every(s=>typeof s.voice==='string'&&/^[a-z0-9_]{1,40}$/.test(s.voice)&&typeof s.label==='string'&&s.label.length<=120&&!/[\r\n]/.test(s.label)&&Number.isFinite(s.startSeconds)&&s.startSeconds>=0&&Number.isFinite(s.durationSeconds)&&s.durationSeconds>0)){
+          result.speech.comparison=true;result.speech.segments=v.segments.map(s=>({voice:s.voice,label:publicString(s.label),startSeconds:s.startSeconds,durationSeconds:s.durationSeconds}));
+        }
+      }
+   }
+   receipts.push({id:mediaReceiptName(job.id,key),kind,state:'done',model,selection,created:job.created,started:job.started,finished:job.finished,request:{historyScope:'workspace',source:'assistant',mediaReceipt:true},result});
+ }
+ return receipts;
 }
 
 export function createWorkspaceJobArchive(dataDirectory){

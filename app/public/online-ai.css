@@ -52,3 +52,4 @@
 .oa-service-links .oa-link:hover,.oa-row>.oa-link:hover{border-color:var(--accent);background:var(--field,var(--panel))}
 @media(max-width:680px){.oa-service-links .oa-link,.oa-row>.oa-link{min-height:44px;padding:8px 11px}.oa-service-links .oa-service-open{flex:1 1 140px}.oa-service-links .oa-link:not(.oa-service-open){flex:0 0 auto}}
 @media(prefers-reduced-motion:reduce){.oa-service-links .oa-link,.oa-row>.oa-link{transition:none}}
+.oa-live-answer:not([hidden]){padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--field,var(--panel-2));min-width:0}.oa-live-answer[hidden],.oa-button[hidden]{display:none}

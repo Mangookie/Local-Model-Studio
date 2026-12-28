@@ -6,6 +6,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
 const root=studioPath(new URL('../../',import.meta.url)),chrome=(process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+await fs.mkdir(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224'),{recursive:true});
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'studio-chart-responsive-smoke-')),profile=path.join(temp,'profile');
 import {startFixture} from './studio-browser-fixture.mjs';
 const {server,base}=await startFixture(root);
@@ -35,7 +36,7 @@ try{
   const layout=await evaluate("(()=>{const cards=[...document.querySelectorAll('.studio-chart')];return {w:innerWidth,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,plots:cards.map(c=>{const p=c.querySelector('.chart-plot'),v=p.querySelector('svg'),r=v.getBoundingClientRect(),box=v.viewBox.baseVal,labels=[...v.querySelectorAll('text')],scale=r.width/box.width;return {title:c.querySelector('h3').textContent,client:r.width,height:r.height,viewWidth:box.width,minFont:Math.min(...labels.map(x=>parseFloat(getComputedStyle(x).fontSize)*scale)),invalid:[...v.querySelectorAll('path')].some(x=>/NaN|Infinity/.test(x.getAttribute('d')||'')),bounded:r.width<=p.getBoundingClientRect().width+1}})}})()");
   assert.ok(layout.overflow<=1&&layout.plots.length===specs.length&&layout.plots.every(p=>p.client>150&&p.height>=190&&p.minFont>=9.5&&!p.invalid&&p.bounded&&Math.abs(Math.max(260,Math.min(760,Math.round(p.client)))-p.viewWidth)<=30),JSON.stringify(layout));checks.push(layout);
  }
- await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:true,deviceScaleFactor:1});await wait(200);await evaluate("document.querySelector('.studio-chart').scrollIntoView({block:'start',behavior:'instant'});true");const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'STUDIO-AUDIT-EVIDENCE-20261224','iteration4-responsive-graph.png'),Buffer.from(shot.data,'base64'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:true,deviceScaleFactor:1});await wait(200);await evaluate("document.querySelector('.studio-chart').scrollIntoView({block:'start',behavior:'instant'});true");const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224','iteration4-responsive-graph.png'),Buffer.from(shot.data,'base64'));
  await evaluate("go('home');true");await wait(300);assert.equal(await evaluate("document.querySelectorAll('.chart-plot').length"),0);console.log(JSON.stringify({passed:true,types:specs.length,views:checks.length,checks}));
 }finally{
  server.close();server.closeAllConnections();

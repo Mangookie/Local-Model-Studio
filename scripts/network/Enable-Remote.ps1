@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
-$log=Join-Path $PSScriptRoot 'logs\remote.log'
+$root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
+$log=Join-Path $root 'logs\remote.log'
 $tailscale='C:\Program Files\Tailscale\tailscale.exe'
 if(-not (Test-Path -LiteralPath $tailscale)){throw 'Tailscale is not installed'}
 $deadline=(Get-Date).AddHours(8)

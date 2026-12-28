@@ -20,7 +20,7 @@ def mark(key):
 import torch
 mark('torchImport');import soundfile as sf
 mark('soundfileImport');torch.set_num_threads(4)
-mark('threads');model=torch.package.PackageImporter(str(root/'models'/'silero-v5-ru.pt')).load_pickle('tts_models','model');model.to(torch.device('cpu'))
+mark('threads');model=torch.package.PackageImporter(str(root / 'local-ai' / 'models'/'silero-v5-ru.pt')).load_pickle('tts_models','model');model.to(torch.device('cpu'))
 mark('modelLoad')
 for i in range(3):
     audio=model.apply_tts(text='Проверка выполнена.',speaker='xenia',sample_rate=24000)

@@ -48,6 +48,27 @@ function parse(s){
  function sum(){let p=product();while(peek()==='+'||peek()==='-'){const t=tokens[i++],q=product();p=pAdd(p,t==='-'?pNeg(q):q)}return p}
  const out=sum();if(i!==tokens.length)throw Error('trailing input');return out;
 }
+
+// Deliberately narrow direct calculator for an explicit standalone arithmetic prompt.
+// Exact rational operations share the existing bounded polynomial parser (no eval).
+export function calculateStandaloneArithmetic(prompt){
+ if(typeof prompt!=='string'||prompt.length>180||/[\r\n]/.test(prompt))return null;
+ const source=prompt.trim();
+ const prefix=/^(?:(?:please\s+)?(?:calculate|compute|what\s+is|answer\s+only\s+with\s+the\s+number)|(?:пожалуйста,?\s+)?(?:вычисли(?:те)?|посчитай(?:те)?|сколько(?:\s+будет)?|ответь(?:те)?\s+только\s+числом))\s*[:：]?\s+/iu;
+ const explicit=prefix.test(source);
+ let expression=source.replace(prefix,'').replace(/[!?]$/,'').replace(/\.$/,'').trim();
+ if(!explicit&&(/^(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\/\d{1,2})$/.test(expression)))return null;
+ expression=expression.replace(/−/g,'-').replace(/×|·/g,'*').replace(/÷/g,'/').replace(/²/g,'^2').replace(/(\d),(?=\d)/g,'$1.');
+ if(!/^[0-9+\-*/^(). \t]+$/.test(expression)||!/[\d)]\s*[+\-*/^]\s*[+\-(\d]/.test(expression))return null;
+ try { const [value,b,a]=parse(expression);if(b[0]||a[0])return null;return {text:fmt(value),expression,method:'exact_rational_arithmetic'}; }catch{return null}
+}
+const emptyList=value=>value===undefined||Array.isArray(value)&&value.length===0;
+export function exactChatCalculation(input){
+ if(!input||input.useExactCalculator!==true||input.reasoning===true||input.personaDesign===true||input.projectId!=null||input.visualPrompt!=null||input.visualIntent!=null&&input.visualIntent!=='off'||!emptyList(input.selectedFiles)||!emptyList(input.webSources)||!emptyList(input.sources)||!Array.isArray(input.messages)||input.messages.length!==1)return null;
+ const message=input.messages[0];if(!message||message.role!=='user'||!emptyList(message.images)||Object.keys(message).some(k=>!['role','content','images'].includes(k)))return null;
+ return calculateStandaloneArithmetic(message.content);
+}
+
 export function solvePolynomialEquation(prompt){
  const parsed=equationInput(prompt);if(!parsed)return null;const {equation,short,substitution}=parsed;
  try{

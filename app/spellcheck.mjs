@@ -32,7 +32,7 @@ export function collectSpellWords(text){
  }
  return {tokens,positions,limited};
 }
-export function createSpellcheck({root,idleMs=30000}={}){
+export function createSpellcheck({root,idleMs=120000}={}){
  let worker=null,reader=null,request=null,idle=null,nextId=0;
  const unavailable=()=>fail(503,'Локальная проверка орфографии недоступна');
  function close(){
@@ -67,7 +67,9 @@ export function createSpellcheck({root,idleMs=30000}={}){
   const child=ensure();clearTimeout(idle);idle=null;
   return new Promise((resolve,reject)=>{
    const id=++nextId,timer=setTimeout(close,15000);timer.unref?.();
-   const onAbort=()=>{if(request?.id===id)close()};
+   // An abandoned HTTP request does not kill the initialized local dictionary.
+   // Drain its response before accepting another request.
+   const onAbort=()=>{if(request?.id===id){request.abandoned=true;reject(unavailable())}};
    request={id,resolve,reject,timer,onAbort,signal};signal?.addEventListener('abort',onAbort,{once:true});
    child.stdin.write(JSON.stringify({id,tokens})+'\n','utf8');
   });

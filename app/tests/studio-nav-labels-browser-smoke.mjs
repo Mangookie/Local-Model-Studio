@@ -59,7 +59,7 @@ try{
        assert.ok(!opened.collapsed&&!opened.inert&&opened.panelHeight>0&&opened.opacity==='1'&&opened.visibility==='visible'&&opened.display==='none'&&opened.controls===closed.controls,JSON.stringify(opened));
        checks.push({width:w,theme,page,closedLabelHidden:true,rapidToggle:true,reopened:true});
      }
-     assert.equal(await evaluate("document.querySelectorAll('#nav button[data-page]').length"),21);
+     assert.equal(await evaluate("document.querySelectorAll('#nav button[data-page]').length"),20);
      assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth<=1"));
    }
  }

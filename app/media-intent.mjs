@@ -1,7 +1,7 @@
 // Conservative deterministic routing: the latest user's explicit request authorizes
 // a local tool. Descriptive text, quoted commands and conversation history do not.
 import {visualRequest} from './visual-instructions.mjs';
-import {explicitSpeechText} from './speech-text.mjs';
+import {explicitSpeechText,startsSpeechRequest,speechRequestDetails} from './speech-text.mjs';
 const requestPrefix=/^(?:(?:пожалуйста|please)\s*,?\s*)?(?:(?:я\s+)?(?:хочу|хотел[а]?\s+бы|мне\s+(?:нужно|надо))\s*,?\s*(?:чтобы\s+(?:ты|вы)\s+)?|(?:а\s+)?(?:можешь|можете|сможешь|мог\s+бы|могла\s+бы)\s+(?:ты\s+)?|(?:i\s+(?:want|would\s+like)\s+(?:you\s+)?to\s+|(?:can|could|would)\s+you\s+))?/iu;
 const creation=/^(?:созда(?:й|йте|ть|л[аи]?)|сдела(?:й|йте|ть|л[аи]?)|сгенериру(?:й|йте)|сгенерирова(?:ть|л[аи]?)|нарису(?:й|йте)|нарисова(?:ть|л[аи]?)|подготов(?:ь|ьте|ить|ил[аи]?)|generate|create|draw|make)\s+([\s\S]+)$/iu;
 const imageNoun=/^(?:изображени[еяю]|картинк[ауие]|картин[ауеы]|фото(?:графи[юяи])?|арт|иллюстраци[юяи]|рендер|постер|image|picture|photo|illustration|poster)(?=$|[\s,:.!?])/iu;
@@ -28,8 +28,18 @@ const videoCue=/(?:видео|ролик|video|clip|fps|кадр)/iu;
 const textCue=/(?:текст|надпис|букв|text|caption|letters)/iu;
 export function explicitMediaIntent(prompt){
  const raw=String(prompt||'').trim();
- if(!raw||visualRequest(raw)==='chart')return null;
- let s=raw.replace(/^(?:(?:затем|потом|сначала|после этого|then|first)\s*,?\s+)/iu,'').replace(requestPrefix,'').replace(/^(?:мне|для\s+меня|пожалуйста)\s*,?\s+/iu,'').trim();
+ if(!raw)return null;
+ // Explicit composer markers override a coincidental chart/image word in their content.
+ // Only anchored, user-authored commands authorize these operations.
+ const marker=/^создай\s+(изображение|видео)\s*[:：]\s*\S/iu.exec(raw);
+ if(marker)return marker[1].toLowerCase()==='видео'?'video':'image';
+ if(startsSpeechRequest(raw))return 'speech';
+ if(/^распознай\s+текст\s+на\s+фото(?=$|[\s,:.!?])/iu.test(raw))return 'ocr';
+ if(/^распознай\s+речь(?=$|[\s,:.!?])/iu.test(raw))return 'transcription';
+ if(/^улучши\s+фото(?=$|[\s,:.!?])/iu.test(raw))return 'upscale';
+ if(/^сделай\s+видео\s+плавнее(?=$|[\s,:.!?])/iu.test(raw))return 'interpolate';
+ if(['chart','surface3d'].includes(visualRequest(raw)))return null;
+ let s=raw.replace(/^(?:(?:а\s+теперь|теперь|а\s+ещ[её]|затем|потом|сначала|после этого|then|first|now)\s*,?\s+)/iu,'').replace(requestPrefix,'').replace(/^(?:мне|для\s+меня|пожалуйста)\s*,?\s+/iu,'').trim();
  if(!s||/^(?:не\s|don't\s|do\s+not\s|no\s|как\s|почему\s|расскажи|объясни|опиши|how\s|why\s|explain\b|describe\b)/iu.test(s))return null;
  if(/^(?:озвуч(?:ь|ьте|ить|ил[аи]?)(?=$|[\s:«"“])|прочита(?:й|йте|ть|л[аи]?)\s+вслух|read\s+aloud|voice(?=$|[\s:]))/iu.test(s))return 'speech';
  if(/^(?:распозна(?:й|йте|ть|л[аи]?)|расшифру(?:й|йте)|расшифрова(?:ть|л[аи]?)|перевед(?:и|ите)|перевести|перев[её]л[аи]?|транскрибиру(?:й|йте)|транскрибирова(?:ть|л[аи]?)|transcribe|convert)\s+/iu.test(s)&&audioCue.test(s))return 'transcription';
@@ -64,7 +74,7 @@ export function directMediaIntent(input,{allowPlanOnly=false}={}){
  const prompt=latestMediaPrompt(input),task=explicitMediaIntent(prompt);
  if(!task)return null;
  if(['image','video'].includes(task)&&Array.isArray(input.selectedFiles)&&input.selectedFiles.length&&!input.mediaAttachment)return null;
- if(task==='speech'){const literal=explicitSpeechText(prompt);if(!literal)return null;const isPlainColon=/[:：]\s*[^«“"'\s]/.test(prompt);if(!isPlainColon&&mediaCompound(prompt))return null;}else if(mediaCompound(prompt))return null;
+ if(task==='speech'){const speech=speechRequestDetails(prompt);if(!speech?.literal||speech.compound)return null;}else if(mediaCompound(prompt))return null;
  // Legacy quick callers attach a prepared JPEG. The current client supplies
  // only a fresh original attachment reference; prior context never turns
  // an otherwise textual generation into an edit.
@@ -75,13 +85,39 @@ export function directMediaIntent(input,{allowPlanOnly=false}={}){
 const extOf=name=>String(name||'').split('.').at(-1).toLowerCase();
 const extKinds={image:new Set(['png','jpg','jpeg','webp','heic','heif','gif','bmp']),video:new Set(['mp4','mov','webm']),audio:new Set(['wav','mp3','m4a','aac','ogg','flac'])};
 const attachmentError=message=>Object.assign(Error(message),{status:400});
+// Explicit composer options are read only from the latest user request, never
+// historical text, OCR, attached documents, or a language model's plan.
+export function directMediaPayload(input,task){
+ const description=latestMediaPrompt(input);
+ let prompt=task==='speech'?explicitSpeechText(description):description;
+ const options={};
+ if(task==='speech')options.speechCompare=speechRequestDetails(description)?.comparison===true;
+ if(['image','edit','video'].includes(task)){
+   prompt=description.replace(/^создай\s+(?:изображение|видео)\s*[:：]\s*/iu,'').trim();
+   if(!prompt)throw attachmentError('Укажите, что нужно создать.');
+ }
+ if(task==='upscale'){
+   const scale=/^улучши\s+фото\s*\(\s*([24])\s*[×xх]\s*\)/iu.exec(description);
+   if(scale)options.scale=Number(scale[1]);
+ }
+ if(task==='transcription'){
+   const language=/^распознай\s+речь\s*\(\s*(?:язык|language)\s*:\s*([^()]+)\)/iu.exec(description);
+   if(language){
+     const value=language[1].trim().toLowerCase();
+     if(!['auto','ru','en'].includes(value))throw attachmentError('Выберите автоопределение языка, русский или английский.');
+     options.language=value;
+   }
+ }
+ return {...input,...options,prompt};
+}
 export function validateWorkflowMediaInput(input){
  if(input.userPrompt!==undefined&&(typeof input.userPrompt!=='string'||!input.userPrompt.trim()||input.userPrompt.length>4000||!input.prompt.startsWith(input.userPrompt)))throw attachmentError('Исходный запрос не соответствует началу задания.');
  const ref=input.mediaAttachment,count=input.mediaAttachmentCount;
  if(count!==undefined&&(!Number.isInteger(count)||count<0||count>4||(ref&&count!==1)))throw attachmentError('Некорректное число медиавложений.');
  if(ref===undefined)return;
- if(!ref||typeof ref!=='object'||Array.isArray(ref)||!['library','project'].includes(ref.storage)||typeof ref.name!=='string'||ref.name.length>160||!ref.name||ref.name!==ref.name.trim()||ref.name.startsWith('.')||/[\\/:*?"<>|\u0000-\u001f]/.test(ref.name)||!Object.hasOwn(extKinds,ref.kind)||!extKinds[ref.kind].has(extOf(ref.name))||!Number.isSafeInteger(ref.size)||ref.size<1||ref.size>100*1024*1024)throw attachmentError('Некорректное медиавложение.');
+ if(!ref||typeof ref!=='object'||Array.isArray(ref)||!['library','project','chat'].includes(ref.storage)||typeof ref.name!=='string'||ref.name.length>160||!ref.name||ref.name!==ref.name.trim()||ref.name.startsWith('.')||/[\\/:*?"<>|\u0000-\u001f]/.test(ref.name)||!Object.hasOwn(extKinds,ref.kind)||!extKinds[ref.kind].has(extOf(ref.name))||!Number.isSafeInteger(ref.size)||ref.size<1||ref.size>100*1024*1024)throw attachmentError('Некорректное медиавложение.');
  if(ref.storage==='library'&&(typeof ref.category!=='string'||ref.category.length>100||/[\\/:*?"<>|\u0000-\u001f]/.test(ref.category)||['.','..'].includes(ref.category)))throw attachmentError('Некорректная категория медиавложения.');
+ if(ref.storage==='chat'&&(typeof ref.chatId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(ref.chatId)||String(ref.projectId||'')!==String(input.projectId||'')))throw attachmentError('Некорректное вложение чата.');
  if(ref.storage==='project'&&(typeof ref.projectId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(ref.projectId)||ref.path!=='Attachments/'+ref.name||ref.projectId!==input.projectId||ref.size>20*1024*1024||ref.kind==='audio'))throw attachmentError('Некорректное медиавложение проекта.');
 }
 export function workflowMediaSource(input,task){

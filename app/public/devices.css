@@ -33,3 +33,8 @@
 .sd-address{overflow-wrap:anywhere;color:var(--text);font-size:.83rem;background:var(--field);border-radius:9px;padding:10px;user-select:all}
 @media(max-width:850px){.sd-grid{grid-template-columns:1fr}}
 @media(max-width:440px){.sd-root{padding:9px;gap:12px}.sd-hero{flex-wrap:wrap}.sd-card{padding:12px}.sd-form{grid-template-columns:minmax(0,1fr)}.sd-form button{grid-column:1}.sd-actions button{flex:1 1 98px}.sd-device{gap:7px}.sd-info{min-width:95px}}
+
+.sd-hero>div{flex:1 1 auto;min-width:0}
+.sd-root .sd-refresh{flex:0 0 auto;min-width:max-content;white-space:nowrap;overflow-wrap:normal;word-break:normal;align-self:flex-start}
+.sd-root .sd-secret-button{white-space:nowrap;overflow-wrap:normal;align-self:flex-start;max-width:100%;margin-top:auto}
+@media(max-width:440px){.sd-hero>div{flex-basis:100%}.sd-root .sd-refresh{min-height:44px}.sd-root .sd-secret-button{min-height:44px}}

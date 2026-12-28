@@ -29,9 +29,9 @@ html[data-boot="recovering"] #login,html[data-boot="recovering"] #shell{visibili
 @media(prefers-reduced-motion:reduce){.startup-body,.startup-line span{animation:none!important}.startup-line span{width:100%}}
 html[data-boot="recovering"] body{overflow:hidden}
 
-.studio-toast-stack{position:fixed;right:22px;bottom:22px;display:grid;gap:8px;z-index:90;pointer-events:none;width:min(440px,calc(100vw - 24px))}
+.studio-toast-stack{position:fixed;right:22px;top:max(22px,env(safe-area-inset-top));bottom:auto;display:grid;gap:8px;z-index:90;pointer-events:none;width:min(440px,calc(100vw - 24px))}
 .studio-toast-stack .studio-toast{position:relative;right:auto;bottom:auto;pointer-events:auto;width:100%}
-@media(max-width:420px){.studio-toast-stack{right:12px;bottom:12px}}
+@media(max-width:420px){.studio-toast-stack{right:12px;top:max(12px,env(safe-area-inset-top));bottom:auto}}
 /* Sidebar group disclosures: one set of page controls, with smooth height and
    no duplicate navigation. Headers remain reachable when every group is closed. */
 .studio-sidebar #nav .studio-nav-group{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0;flex:none}

@@ -25,20 +25,32 @@ export function createMediaLifecycle({root,base='http://127.0.0.1:8188',launch=s
     if(owned===child)owned=null;
     return true;
   }
+  async function startupError(offset){
+    // Return a safe, specific message, not raw diagnostic data or local paths.
+    let fd;
+    try{
+      fd=await fs.open(path.join(root,'logs','comfyui.error.log'),'r');
+      const info=await fd.stat(),length=Math.min(Math.max(0,info.size-offset),24*1024),buf=Buffer.alloc(length);
+      await fd.read(buf,0,length,info.size-length);
+      if(/WinError\s*4551|ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION/i.test(buf.toString('utf8')))
+        return new Error('Windows заблокировала библиотеку медиадвижка политикой целостности (4551). Защита не изменена; для работы требуется доверенная совместимая сборка.');
+    }catch{}finally{await fd?.close().catch(()=>{})}
+    return new Error('ComfyUI не запустился. Проверьте журнал медиадвижка.');
+  }
   async function start(signal) {
     signal?.throwIfAborted();
     if(await ready(signal))return;
     if(owned)await release();
-    const cwd=path.join(root,'tools','ComfyUI_windows_portable');
+    const cwd=path.join(root,'local-ai','tools','ComfyUI_windows_portable');
     const executable=path.join(cwd,'python_embeded','python.exe');
     await fs.access(executable);
     await fs.mkdir(path.join(root,'logs'),{recursive:true});
     const stdout=await fs.open(path.join(root,'logs','comfyui.log'),'a');
-    let stderr;
+    let stderr,stderrStart=0;
     try {
-      stderr=await fs.open(path.join(root,'logs','comfyui.error.log'),'a');
+      stderr=await fs.open(path.join(root,'logs','comfyui.error.log'),'a');stderrStart=(await stderr.stat()).size;
       signal?.throwIfAborted();
-      const child=launch(executable,['-s','..\\..\\app\\comfy_bootstrap.py','--listen','127.0.0.1','--port','8188','--lowvram','--disable-pinned-memory','--disable-async-offload','--disable-auto-launch','--preview-method','none','--disable-all-custom-nodes','--whitelist-custom-nodes','ComfyUI-AnimateDiff-Evolved','--disable-partner-nodes'],{cwd,windowsHide:true,stdio:['ignore',stdout.fd,stderr.fd],env:{...process.env,OPENBLAS_NUM_THREADS:'2',OMP_NUM_THREADS:'4'}});
+      const child=launch(executable,['-s','..\\..\\..\\app\\comfy_bootstrap.py','--listen','127.0.0.1','--port','8188','--lowvram','--disable-pinned-memory','--disable-async-offload','--disable-auto-launch','--preview-method','none','--disable-all-custom-nodes','--whitelist-custom-nodes','ComfyUI-AnimateDiff-Evolved','--disable-partner-nodes'],{cwd,windowsHide:true,stdio:['ignore',stdout.fd,stderr.fd],env:{...process.env,OPENBLAS_NUM_THREADS:'2',OMP_NUM_THREADS:'4'}});
       owned=child;
       child.exited=new Promise(resolve=>{
         child.once('exit',resolve);
@@ -49,7 +61,7 @@ export function createMediaLifecycle({root,base='http://127.0.0.1:8188',launch=s
     try {
       while(Date.now()<deadline){
         signal?.throwIfAborted();
-        if(owned?.failed||owned?.exitCode!==null||owned?.signalCode!==null)throw new Error('ComfyUI did not start');
+        if(owned?.failed||owned?.exitCode!==null||owned?.signalCode!==null)throw await startupError(stderrStart);
         if(await ready(signal))return;
         await wait(pollMs,undefined,{signal});
       }

@@ -13,6 +13,15 @@ class SpeechProfileTest(unittest.TestCase):
         p=speech_profile("Привет, локальная студия!")
         self.assertEqual(p["language"],"ru")
         self.assertEqual(p["engine"],"silero-v5-ru")
+    def test_fast_russian_is_local_windows(self):
+        p=speech_profile("Привет", "ru", "fast")
+        self.assertEqual(p["language"],"ru")
+        self.assertEqual(p["engine"],"windows-sapi")
+    def test_fast_english_is_local_windows(self):
+        self.assertEqual(speech_profile("Hello", "en", "fast")["engine"],"windows-sapi")
+    def test_bad_engine(self):
+        with self.assertRaisesRegex(ValueError,"Unsupported speech engine"):
+            speech_profile("Привет", "ru", "cloud")
     def test_numbers_default_russian(self):
         self.assertEqual(speech_profile("42")["language"],"ru")
     def test_mixed(self):

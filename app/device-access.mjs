@@ -103,6 +103,6 @@ export async function createDeviceAccess({dataDirectory,json,body,clock=Date.now
   }
   throw err(404,'Маршрут не найден.');
  }
- return {authorize,handle,flush:()=>chain};
+ return {authorize,handle,describe:principal=>principal?.type==='device'?devices.filter(d=>d.id===principal.id).map(publicDevice)[0]:null,flush:()=>chain};
 }
 

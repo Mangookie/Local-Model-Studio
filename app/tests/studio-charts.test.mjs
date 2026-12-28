@@ -121,3 +121,19 @@ test('direct quick graph returns exact validated artifact without planner/worker
   for(const prompt of ['Построй график y=a*x, a ∈ [3;-3]','Построй график y=a*x, a от 0 до 0','Построй график y=a*x, x ∈ [2;2]','Построй график y=a*x на [3;-3]','Построй график y=a*x, a от 0 до 1, a=2']){assert.equal(explicitFormulaChart(prompt),null,prompt);assert.equal(isDirectExactChartRequest({prompt,mode:'quick',priority:'balanced'}),false,prompt)}
   const valid=explicitFormulaChart('Построй график y=a*x, a от 10 до 20');assert.equal(valid.parameters[0].value,10);assert.equal(valid.parameters[0].min,10);
  });
+test('numerical roots detect crossings, tangencies and reject poles or mere near-zero minima',()=>{
+ const near=(a,b)=>Math.abs(a-b)<1e-5;
+ assert.ok(v.numericalRoots(x=>x*x-2,[-3,3]).some(x=>near(x,Math.sqrt(2))));
+ assert.ok(v.numericalRoots(x=>(x-.12345)**2,[-2,2]).some(x=>near(x,.12345)));
+ assert.deepEqual(v.numericalRoots(x=>1/(x-.111),[-2,2]),[]);
+ assert.deepEqual(v.numericalRoots(x=>Math.tan(x),[1.2,1.8]),[]);
+ assert.deepEqual(v.numericalRoots(x=>x*x+1e-10,[-2,2]),[]);
+ assert.deepEqual(v.numericalRoots(x=>0,[-2,2]),[]);
+ assert.ok(v.numericalRoots(x=>x*x-x-1,[-3,3]).some(x=>near(x,(1+Math.sqrt(5))/2)));
+});
+test('editing accepts conventional multiplication, powers and equations without unsafe execution',()=>{
+ assert.equal(v.compile(v.editableExpression('y = 2x² + 3(x+1)'))({x:2}),17);
+ assert.equal(v.compile(v.editableExpression('x² = 4'))({x:2}),0);
+ assert.equal(v.compile(v.editableExpression('log10(x) + 1e-3'))({x:100}),2.001);
+ assert.throws(()=>v.editableExpression('x=constructor.constructor(1)'));
+});

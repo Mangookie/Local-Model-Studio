@@ -1,7 +1,8 @@
 param([Parameter(Mandatory=$true)][DateTimeOffset]$Until,[ValidateRange(30,300)][int]$IntervalSeconds=60,[switch]$Resume)
 $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
-$evidence=Join-Path $root 'STUDIO-AUDIT-EVIDENCE-20261224'
+$evidence=Join-Path $root 'data\qa\STUDIO-AUDIT-EVIDENCE-20261224'
+if(!(Test-Path -LiteralPath $evidence)){New-Item -ItemType Directory -Force -Path $evidence|Out-Null}
 $output=Join-Path $evidence 'session-soak-v2.ndjson'
 $stop=Join-Path $evidence 'session-soak-v2.stop'
 # This background probe is deliberately limited to the application's aggregate endpoint.

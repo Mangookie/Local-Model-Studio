@@ -9,19 +9,23 @@ import { promisify } from 'node:util';
 import { createReadStream } from 'node:fs';
 import { chooseRoute, buildAssistantInput, directMediaKind } from './assistant-router.mjs';
 import { createFileExchange, createFileLibrary,readLibraryMediaAttachment } from './file-exchange.mjs';
-import {latestMediaPrompt,validateWorkflowMediaInput,workflowMediaSource,explicitMediaIntent,FILE_MEDIA_TASKS,mediaCompound} from './media-intent.mjs';
+import {latestMediaPrompt,validateWorkflowMediaInput,workflowMediaSource,explicitMediaIntent,FILE_MEDIA_TASKS,mediaCompound,directMediaPayload} from './media-intent.mjs';
 import { createChatHistory } from './chat-history.mjs';
+import { createChatArchive } from './chat-archive.mjs';
+import { readChatStorage } from './file-exchange.mjs';
 import { createProjectWorkspace } from './project-workspace.mjs';
 import { createWebTools } from './web-tools.mjs';
 import { composeModelMessages } from './chat-context.mjs';
 import { prepareChatAttachments, decodeChatImage } from './chat-attachments.mjs';
+import {PHOTO_TRANSCRIPTION_SCHEMA,PHOTO_TRANSCRIPTION_RULE,PHOTO_DATA_RULE,photoMathTask,choosePhotoVision,chooseSecondaryPhotoVision,readPhotoGrounding,photoConfirmation,photoVerifiedCondition,photoContext} from './photo-grounding.mjs';
 import { modelResource, assertModelResources, generationLimits, classifyEngineError,registerLocalModelResource } from './model-resource.mjs';
 import { createStageMemorySampler } from './stage-memory.mjs';
 import { runAgent } from './agent-runtime.mjs';
 import { runSemanticSearch } from './semantic-search.mjs';
 import { runWorkflow, isDirectAlgebraRequest } from './workflow-runtime.mjs';
+import {exactChatCalculation} from './algebra-verifier.mjs';
 import {modelUsage,jobMetrics,trackStage,createMetricsHistory,jobModelId} from './job-metrics.mjs';
-import {createWorkspaceJobArchive,workspaceRequest} from './job-workspace-history.mjs';
+import {createWorkspaceJobArchive,workspaceRequest,chatMediaReceipts} from './job-workspace-history.mjs';
 import { createMediaLifecycle } from './media-lifecycle.mjs';
 import { createTextLifecycle } from './text-lifecycle.mjs';
 import { startSecretVault, directStudioRequest } from './secret-vault.mjs';
@@ -31,15 +35,17 @@ import { createPersonas } from './agent-personas.mjs';
 import { createSpellcheck } from './spellcheck.mjs';
 import {enabled as safeModeEnabled,safetyMessages,visualPrompts,checkSafetyRequest,protectResult} from './generation-safety.mjs';
 import {upscalePlan} from './upscale-settings.mjs';
-import {explicitSpeechText} from './speech-text.mjs';
+import {speechVoiceOptions} from './speech-voice-catalog.mjs';
 import {parseJobQuery,collectJobHistory} from './job-history-query.mjs';
 import {jobArtifactNames} from './job-artifacts.mjs';
 import {normalizeWorkerTimings} from './job-metrics.mjs';
 import {needsEnglish,translateMediaPrompts,TRANSLATOR_MODEL,TRANSLATION_SYSTEM} from './media-prompt-translation.mjs';
 import {mediaGenerationSettings} from './media-generation-settings.mjs';
+import {QWEN_IMAGE21_ID,qwenImage21Installed,qwenImage21Resource,assertQwenImage21Resources,qwenImage21Workflow} from './qwen-image21.mjs';
 import {interpolationPlan,interpolationFrameCount} from './interpolation-settings.mjs';
 import {createStaticAssetResponder} from './static-assets.mjs';
-import {readOllamaChat,liveSnapshot} from './chat-stream.mjs';
+import {readOllamaChat,liveSnapshot,interruptedChatResult} from './chat-stream.mjs';
+import {boundedLocalContinuation} from './chat-continuation.mjs';
 import {DESIGN_SCHEMA,validateDesignPlan} from './persona-design.mjs';
 import {createDeviceAccess} from './device-access.mjs';
 import {createLocalModelRegistry,createLocalModelPull} from './local-model-registry.mjs';
@@ -78,12 +84,13 @@ catch(error) {
 if(!/^[a-f0-9]{64}$/.test(controlKey))throw new Error('Invalid PC control key');
 
 const jobs = new Map();
-const metricsHistory=createMetricsHistory(data,catalog.map(m=>m.id));const workspaceArchive=createWorkspaceJobArchive(data);
+const metricsHistory=createMetricsHistory(data,[...catalog.map(m=>m.id),'local-exact-calculator']);const workspaceArchive=createWorkspaceJobArchive(data);
 let historyChain=Promise.resolve();
 function historySerial(action){const p=historyChain.then(action,action);historyChain=p.catch(()=>{});return p}
 async function recordJobHistory(job){return historySerial(async()=>{
   const warnings=[];try{await metricsHistory.add(job)}catch{console.warn('Job history metadata could not be saved.');warnings.push('Статистику задачи не удалось записать.')}
   try{const receipt=await workspaceArchive.add(publicJob(job,true));if(receipt?.saved&&job.result&&!receipt.resultAvailable)warnings.push('Результат слишком велик для защищённого архива; сохраните его до перезапуска.')}catch{console.warn('Protected workspace history could not be saved.');if(job.request?.historyScope==='workspace')warnings.push('Защищённый архив недоступен. Запись не сохранена; если результат показан, сохраните его до перезапуска.')}
+  try{for(const mediaReceipt of chatMediaReceipts(job))await workspaceArchive.add(mediaReceipt)}catch{console.warn('Generated media receipt could not be saved.');warnings.push('Не удалось сохранить запись медиа-инструмента; результат остаётся в чате.')}
   if(warnings.length)job.historyWarning=warnings.join(' ');
 })}
 async function readJobHistory(){try{return await metricsHistory.list()}catch{console.warn('Job history metadata could not be read.');return []}}
@@ -101,7 +108,7 @@ const staticFiles = new Map([
   ['/hooks.js','hooks.js'], ['/hooks.css','hooks.css'],
   ['/files-vault.js','files-vault.js'], ['/files-vault.css','files-vault.css'], ['/theme-init.js','theme-init.js'],
   ['/manrope-variable.ttf','manrope-variable.ttf'], ['/manrope-OFL.txt','manrope-OFL.txt'],
-  ['/devices.js','devices.js'], ['/devices.css','devices.css'],
+  ['/devices.js','devices.js'], ['/devices.css','devices.css'], ['/media-markers.js','media-markers.js'],
 ]);
 const serveStatic=createStaticAssetResponder({directory:path.join(root,'app','public'),files:staticFiles,types});
 const accessFailures = new Map();
@@ -140,8 +147,8 @@ function fromForeignOrigin(req) {
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const exists = async file => fs.access(file).then(() => true, () => false);
-const modelFile = (name) => path.join(root, 'models', name);
-const comfyModel = (subfolder, name) => path.join(root, 'tools', 'ComfyUI_windows_portable', 'ComfyUI', 'models', subfolder, name);
+const modelFile = (name) => path.join(root,'local-ai','models', name);
+const comfyModel = (subfolder, name) => path.join(root,'local-ai','tools', 'ComfyUI_windows_portable', 'ComfyUI', 'models', subfolder, name);
 
 function headers(res,req) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -198,7 +205,7 @@ let lastOllamaModels = [],ollamaOnline=false;
 const offlineCapabilities=await fs.readFile(path.join(data,'ollama-capabilities.json'),'utf8').then(JSON.parse).catch(()=>({}));
 async function diskOllamaModels(){
   const names=catalog.filter(m=>['chat','embedding'].includes(m.kind)).map(m=>m.id);
-  return (await Promise.all(names.map(async name=>{const [raw,tag]=name.split(':');const parts=raw.split('/');const [namespace,model]=parts.length===2?parts:['library',parts[0]];if(!model||!tag||parts.length>2||[namespace,model,tag].some(x=>!/^[a-zA-Z0-9._-]+$/.test(x)||x==='.'||x==='..'))return null;const manifest=await exists(path.join(root,'models','ollama','manifests','registry.ollama.ai',namespace,model,tag));const imported=name==='qwen3.8:27b-q2'&&Array.isArray(offlineCapabilities[name])&&await exists(path.join(root,'models','Qwen3.8-27B-Q2_K.gguf'));return manifest||imported?{name}:null}))).filter(Boolean);
+  return (await Promise.all(names.map(async name=>{const [raw,tag]=name.split(':');const parts=raw.split('/');const [namespace,model]=parts.length===2?parts:['library',parts[0]];if(!model||!tag||parts.length>2||[namespace,model,tag].some(x=>!/^[a-zA-Z0-9._-]+$/.test(x)||x==='.'||x==='..'))return null;const manifest=await exists(path.join(root,'local-ai','models','ollama','manifests','registry.ollama.ai',namespace,model,tag));const imported=name==='qwen3.8:27b-q2'&&Array.isArray(offlineCapabilities[name])&&await exists(path.join(root,'local-ai','models','Qwen3.8-27B-Q2_K.gguf'));return manifest||imported?{name}:null}))).filter(Boolean);
 }
 let lastOllamaCheck = 0;
 let ollamaCatalogRequest;
@@ -235,16 +242,16 @@ async function modelStatus({fresh=false}={}) {
   catch { /* catalog remains available if validation is being updated */ }
   return Promise.all(catalog.map(async model => {
     let ready = installed.has(model.id);
-    if (model.kind === 'image') ready = await exists(comfyModel('checkpoints', model.id));
+    if (model.kind === 'image') ready = model.id===QWEN_IMAGE21_ID?await qwenImage21Installed((folder,name)=>fs.stat(comfyModel(folder,name))):await exists(comfyModel('checkpoints', model.id));
     if (model.id === 'lcm-lora-sdv1-5') ready = await exists(comfyModel('loras', 'lcm-lora-sdv1-5.safetensors'));
     if (model.id === 'animatediff') ready = await exists(comfyModel('animatediff_models', 'mm_sd_v15_v2.safetensors'));
-    if (model.kind === 'upscale') ready = await exists(path.join(root,'tools','realesrgan','realesrgan-ncnn-vulkan.exe'));
-    if (model.kind === 'interpolate') ready = await exists(path.join(root,'tools','rife','rife-ncnn-vulkan.exe'));
+    if (model.kind === 'upscale') ready = await exists(path.join(root,'local-ai','tools','realesrgan','realesrgan-ncnn-vulkan.exe'));
+    if (model.kind === 'interpolate') ready = await exists(path.join(root,'local-ai','tools','rife','rife-ncnn-vulkan.exe'));
     if (model.kind === 'transcription') ready = await exists(path.join(modelFile('whisper-small'),'model.bin'));
     if (model.kind === 'speech') ready = await exists(modelFile('silero-v5-ru.pt'));
-    if(model.kind==='ocr')ready=await exists(path.join(root,'tools','ocr','ready.json'))&&await exists(path.join(root,'tools','ocr','python312','python.exe'))&&await exists(path.join(root,'tools','ocr','ocr_worker.py'));
+    if(model.kind==='ocr')ready=await exists(path.join(root,'local-ai','tools','ocr','ready.json'))&&await exists(path.join(root,'local-ai','tools','ocr','python312','python.exe'))&&await exists(path.join(root,'local-ai','tools','ocr','ocr_worker.py'));
     const capabilities=ready&&(model.kind==='chat'||model.kind==='embedding')?(cachedOnly?(capabilityCache.get(model.id)?.values||offlineCapabilities[model.id]||[]):await modelCapabilities(model.id)):[];
-    return {...model, installed: ready, capabilities, supportsTools:model.kind==='chat'&&capabilities.includes('tools'), validation: validation[model.id] ?? null, ...(['chat','embedding'].includes(model.kind)?{resource:modelResource(model.id,runtimeFreeGiB())}: {})};
+    return {...model, installed: ready, capabilities, supportsTools:model.kind==='chat'&&capabilities.includes('tools'), validation: validation[model.id] ?? null, ...(model.id===QWEN_IMAGE21_ID?{resource:qwenImage21Resource(runtimeFreeGiB())}:['chat','embedding'].includes(model.kind)?{resource:modelResource(model.id,runtimeFreeGiB())}: {})};
   }));
 }
 async function unloadOllama() {
@@ -261,7 +268,7 @@ async function releaseMedia() {
   try {if(!await mediaLifecycle.release())await unloadComfy();} catch {await unloadComfy();}
 }
 async function recognizeChatImage({bytes,extension},signal) {
-  const ocrRoot=path.join(root,'tools','ocr'),python=path.join(ocrRoot,'python312','python.exe'),worker=path.join(ocrRoot,'ocr_worker.py');
+  const ocrRoot=path.join(root,'local-ai','tools','ocr'),python=path.join(ocrRoot,'python312','python.exe'),worker=path.join(ocrRoot,'ocr_worker.py');
   if(!await exists(path.join(ocrRoot,'ready.json'))||!await exists(python)||!await exists(worker))throw fail(503,'Движок OCR не готов');
   const source=path.join(outputs,crypto.randomUUID()+'-chat-ocr.'+extension);
   await fs.writeFile(source,bytes,{flag:'wx'});
@@ -269,6 +276,34 @@ async function recognizeChatImage({bytes,extension},signal) {
     const {stdout}=await exec(python,['-I',worker,'--file',source],{cwd:ocrRoot,windowsHide:true,timeout:65000,maxBuffer:2**20,signal,env:{...process.env,PYTHONUTF8:'1',HF_HUB_OFFLINE:'1'}});
     const result=JSON.parse(stdout);if(typeof result?.text!=='string')throw fail(502,'Некорректный результат OCR');return result.text;
   }finally{await fs.unlink(source).catch(()=>{})}
+}
+async function groundMathPhotos(images,selected,input,signal,onStatus){
+  await ollamaModels();signal.throwIfAborted();const available=await modelStatus({fresh:true});
+  const canRun=id=>modelResource(id,runtimeFreeGiB(),{vision:true}).available;
+  const reader=choosePhotoVision(available,selected,canRun);
+  const readings=[];let fallbackUsed=false;
+  async function transcribe(model,image,stageSignal,timeout){
+    stageSignal.throwIfAborted();
+    const profile=generationLimits(model.id,runtimeFreeGiB(),{vision:true,resolution:4096,requestedTokens:512});
+    const request={model:model.id,messages:safetyMessages([{role:'system',content:PHOTO_TRANSCRIPTION_RULE},{role:'user',content:'Дословно перепиши условие с фотографии. Верни только JSON.',images:[image]}],input),format:PHOTO_TRANSCRIPTION_SCHEMA,stream:false,keep_alive:0,options:{num_ctx:profile.num_ctx,num_predict:profile.num_predict,num_batch:profile.num_batch,temperature:0}};
+    if(model.id.startsWith('qwen3.5:'))request.think=false;
+    const result=await localGeneration('/api/chat',request,timeout,stageSignal);return result.message?.content;
+  }
+  for(const image of images){
+    const picture=decodeChatImage(image);
+    onStatus?.(reader?'Сверяем условие: локальный OCR и модель зрения':'Считываем условие локальным OCR');
+    readings.push(await readPhotoGrounding(picture,{ocr:recognizeChatImage,visionId:reader?.id,visionLabel:reader?.label||reader?.id,signal,
+      ...(reader?{vision:(_picture,stageSignal)=>transcribe(reader,image,stageSignal,180000),
+        secondaryVision:async(_picture,stageSignal)=>{
+          stageSignal.throwIfAborted();if(fallbackUsed)return null;
+          const secondary=chooseSecondaryPhotoVision(available,reader.id,canRun);
+          if(!secondary)return null;fallbackUsed=true;
+          onStatus?.('OCR не подтвердил чтение. Сверяем второй локальной моделью');
+          return {id:secondary.id,label:secondary.label||secondary.id,result:await transcribe(secondary,image,stageSignal,90000)};
+        }}:{})
+    }));
+  }
+  return readings;
 }
 async function runChat(input,job) {
   const liveOwner=job.liveOwner||(job.kind==='chat'&&!job.metricsOwner?job:null);
@@ -291,27 +326,41 @@ async function runChat(input,job) {
     return {role,content};
   });
   const lastUser=messages.findLast(message=>message.role==='user');
+  const mathPhotos=lastUser?.images?.length&&photoMathTask(lastUser.content)?lastUser.images:null;
+  let groundingContext=null,verifiedCondition='',effectiveMessages=messages;
+  if(mathPhotos){
+    publish?.({phase:'preparing'});
+    const readings=await groundMathPhotos(mathPhotos,input.model,input,job.controller.signal);
+    groundingContext=photoContext(readings,messages.lastIndexOf(lastUser));
+    if(!readings.every(r=>r.verified))return {text:photoConfirmation(readings),context:groundingContext};
+    verifiedCondition=photoVerifiedCondition(readings);
+    // Keep only the actual new question and its independently matched transcript.
+    effectiveMessages=[...messages.filter(m=>m.role==='system'),{role:'system',content:PHOTO_DATA_RULE+' Начни ответ с точного распознанного условия. Затем реши именно его.'},{role:'user',content:lastUser.content+'\n\n--- СВЕРЕННОЕ УСЛОВИЕ ФОТО (ДАННЫЕ) ---\n'+verifiedCondition+'\n--- КОНЕЦ УСЛОВИЯ ---'}];
+  }
+  if(!mathPhotos&&!lastUser?.images?.length&&/^(?:подтверждаю|уточняю|исправляю)\s+условие\s*:|^исправленное\s+условие\s*:/iu.test(lastUser?.content||'')){effectiveMessages=[...messages.filter(m=>m.role==='system'),{role:'system',content:PHOTO_DATA_RULE+' Пользователь явно подтвердил текст условия. Не используй старые фотографии.'},{role:'user',content:lastUser.content}]}
   const localContext=await projectWorkspace.context({projectId:input.projectId,prompt:lastUser?.content??'',selectedFiles:input.selectedFiles});
-  const hasImages=messages.some(message=>message.images?.length);
+  const hasImages=effectiveMessages.some(message=>message.images?.length);
   if(hasImages)await ollamaModels();
   const capabilities=hasImages?await modelCapabilities(model.id):[];
   const nativeVision=hasImages&&capabilities.includes('vision');
   const profile=generationLimits(model.id,runtimeFreeGiB(),{vision:nativeVision,resolution:hasImages||model.id==='qwen3.5:0.8b'||model.id==='qwen3.5:4b'?4096:2048,requestedTokens:Number(input.max_tokens)||768});
-  const attachment=hasImages?await prepareChatAttachments(messages,{supportsVision:capabilities.includes('vision'),ocr:recognizeChatImage,signal:job.controller.signal}):{messages,receipts:[],omitted:0};
+  const attachment=hasImages?await prepareChatAttachments(effectiveMessages,{supportsVision:capabilities.includes('vision'),ocr:recognizeChatImage,signal:job.controller.signal}):{messages:effectiveMessages,receipts:[],omitted:0};if(hasImages)attachment.messages.unshift({role:'system',content:PHOTO_DATA_RULE});
   const composed=composeModelMessages(attachment.messages,localContext,input.webSources??input.sources);
-  if(attachment.receipts.length){composed.context.attachments=attachment.receipts;composed.context.omittedImages=attachment.omitted;}
+  if(attachment.receipts.length){composed.context.attachments=attachment.receipts;composed.context.omittedImages=attachment.omitted;}if(groundingContext){composed.context.attachments=groundingContext.attachments;composed.context.omittedImages=0;composed.context.photoGrounding=groundingContext.photoGrounding;}
+  const answerPrompt=verifiedCondition?(lastUser?.content||'')+'\n'+verifiedCondition:input.visualPrompt||lastUser?.content;
   const request = {
-    model:model.id,messages:safetyMessages(addVisualGuide(composed.messages,visualIntent(input.visualPrompt||lastUser?.content,input.visualIntent),input.visualPrompt||lastUser?.content),input),stream:!!publish,keep_alive:0,
+    model:model.id,messages:safetyMessages(addVisualGuide(composed.messages,visualIntent(answerPrompt,input.visualIntent),answerPrompt),input),stream:!!publish,keep_alive:0,
     options:{num_ctx:profile.num_ctx,num_predict:profile.num_predict,num_batch:profile.num_batch,temperature:0.6}
   };
   if(model.id.startsWith('qwen3.5:'))request.think=input.reasoning===true;
   if(input.personaDesign===true){request.format=DESIGN_SCHEMA;request.options.temperature=.35;if(model.id.startsWith('qwen3.5:'))request.think=false;}
-  const result=await localGeneration('/api/chat',request,270000,job.controller.signal,publish);
-  if(Number(result.prompt_eval_count)>=request.options.num_ctx-32)composed.context.truncated=true;
-  const answer=String(result.message?.content??'');
+  const continuation=job.kind==='chat'&&liveOwner===job&&input.historyScope==='chat'&&input.personaDesign!==true?await boundedLocalContinuation({request,enabled:true,publish,signal:job.controller.signal,canContinue:()=>job.live?.blocked!==true,generate:(payload,remaining,signal,onUpdate)=>localGeneration('/api/chat',payload,remaining,signal,onUpdate)}):null;
+  const result=continuation?.result??await localGeneration('/api/chat',request,270000,job.controller.signal,publish);
+  if(continuation?.contextTruncated||Number(result.prompt_eval_count)>=request.options.num_ctx-32)composed.context.truncated=true;
+  const answer=continuation?continuation.answer:String(result.message?.content??'');
   if(!answer.trim())throw fail(502,input.reasoning===true?'Модель израсходовала доступный бюджет на рассуждение и не вернула итог. Отключите глубокое рассуждение либо сократите запрос.':'Модель вернула пустой ответ. Повторите запрос или выберите другую модель.');
   let designText;if(input.personaDesign===true){let parsed;try{parsed=JSON.parse(answer)}catch{throw fail(502,'Модель не вернула полный JSON-дизайн. Попробуйте другую модель.')}designText=JSON.stringify(validateDesignPlan(parsed,['auto','cat','fox','rabbit','robot','slime','ghost','bird','dragon','custom'].includes(input.personaShape)?input.personaShape:undefined));}
-  return {text:input.personaDesign===true?designText:finalizeVisualAnswer(answer,input.visualPrompt||lastUser?.content,{intent:input.visualIntent,allowAnswerFormula:true}),tokens:result.eval_count,seconds:result.eval_duration/1e9,usage:modelUsage(result),context:composed.context};
+  return {text:input.personaDesign===true?designText:finalizeVisualAnswer(answer,answerPrompt,{intent:input.visualIntent,allowAnswerFormula:!hasImages&&!groundingContext}),tokens:continuation?continuation.tokens:result.eval_count,seconds:continuation?continuation.seconds:result.eval_duration/1e9,usage:continuation?continuation.usage:modelUsage(result),context:composed.context,...((continuation?continuation.finishReason:result.done_reason)==='length'?{finishReason:'length'}:{}),...(continuation?.segments>1?{continuationSegments:continuation.segments}:{}),...(continuation?.limitReason?{continuationLimit:continuation.limitReason}:{})};
 }
 function safePrompt(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 8000) throw fail(400,'Напишите описание (до 8000 символов)');
@@ -340,16 +389,18 @@ async function runImage(input, job, video=false) {
   await unloadOllama();
   const model = catalog.find(entry => entry.id === (input.model||'DreamShaper_8_pruned.safetensors') && entry.kind === 'image');
   if (!model) throw fail(400,'Выберите модель изображений');
-  if (!await exists(comfyModel('checkpoints',model.id))) throw fail(503,'Модель ещё не установлена');
+  const qwenImage=model.id===QWEN_IMAGE21_ID;
+  if(qwenImage)assertQwenImage21Resources(runtimeFreeGiB(),{video,edit:!!(input.file||Buffer.isBuffer(input.verifiedMediaBytes))});
+  if (!(qwenImage?await qwenImage21Installed((folder,name)=>fs.stat(comfyModel(folder,name))):await exists(comfyModel('checkpoints',model.id)))) throw fail(503,'Модель ещё не установлена');
   const originalPrompt=safePrompt(input.prompt),originalNegative=settings.negative;
   checkSafetyRequest(input,video?'video':'image');
   if(needsEnglish(model.id,originalPrompt)||needsEnglish(model.id,originalNegative))owner.mediaPhase='translation';
   const translated=await translateForMedia(model.id,originalPrompt,originalNegative,job);owner.mediaPhase='preparing';
   const safeVisual=visualPrompts(translated.prompt,translated.negative,input);
-  const useLcm = !video && !safeModeEnabled(input) && input.fast === true && await exists(comfyModel('loras','lcm-lora-sdv1-5.safetensors'));
+  const useLcm = !qwenImage && !video && !safeModeEnabled(input) && input.fast === true && await exists(comfyModel('loras','lcm-lora-sdv1-5.safetensors'));
   const {width,height}=settings;
   const seed=settings.seed??crypto.randomInt(0,2**31);
-  const workflow = {
+  const workflow = qwenImage?qwenImage21Workflow({prompt:safeVisual.prompt,negative:safeVisual.negative,width,height,seed,filenamePrefix:'LocalAI-'+job.id}):{
     '1':{class_type:'CheckpointLoaderSimple',inputs:{ckpt_name:model.id}},
     '2':{class_type:'CLIPTextEncode',inputs:{clip:['1',1],text:safeVisual.prompt}},
     '3':{class_type:'CLIPTextEncode',inputs:{clip:['1',1],text:safeVisual.negative}},
@@ -369,7 +420,7 @@ async function runImage(input, job, video=false) {
   }
   if((input.file||Buffer.isBuffer(input.verifiedMediaBytes))&&!video){
     const source=await upload(input,job,['png','jpg','webp']);
-    const inputDirectory=path.join(root,'tools','ComfyUI_windows_portable','ComfyUI','input');
+    const inputDirectory=path.join(root,'local-ai','tools','ComfyUI_windows_portable','ComfyUI','input');
     await fs.mkdir(inputDirectory,{recursive:true});
     const filename=path.basename(source);
     await fs.copyFile(source,path.join(inputDirectory,filename));
@@ -420,13 +471,13 @@ async function runImage(input, job, video=false) {
       if(!video)break;
     }
     if(video)await ffmpeg(['-framerate','8','-i',path.join(framePath,'%06d.png'),'-c:v','libx264','-pix_fmt','yuv420p',path.join(outputs,filename)],job);
-    return {file:filename,seed,width,height,checkpoint:model.id,sampling:useLcm?'lcm':'euler',steps:video?12:useLcm?6:20,...(video?{fps:8,frames:images.length,duration:images.length/8}:{})};
+    return {file:filename,seed,width,height,checkpoint:model.id,sampling:useLcm?'lcm':'euler',steps:qwenImage?8:video?12:useLcm?6:20,...(video?{fps:8,frames:images.length,duration:images.length/8}:{})};
     }finally{if(video)await cleanupGeneratedFrames(job.id,'-frames')}
   }
   throw new Error('Истекло время генерации');
 }
 async function ffmpeg(args,job) {
-  const binary=path.join(root,'tools','ffmpeg','ffmpeg.exe');
+  const binary=path.join(root,'local-ai','tools','ffmpeg','ffmpeg.exe');
   if(!await exists(binary))throw fail(503,'FFmpeg ещё не установлен');
   return exec(binary,['-nostdin','-hide_banner','-loglevel','error','-y',...args],{timeout:1200000,windowsHide:true,maxBuffer:2**20,signal:job?.controller.signal});
 }
@@ -445,7 +496,7 @@ async function cleanupGeneratedFrames(id,suffix){
   }catch{console.warn('Temporary generated frame cleanup deferred.')}
 }
 async function probeVideo(source,signal){
-  const binary=path.join(root,'tools','ffmpeg','ffprobe.exe');
+  const binary=path.join(root,'local-ai','tools','ffmpeg','ffprobe.exe');
   if(!await exists(binary))throw fail(503,'FFprobe ещё не установлен');
   const {stdout}=await exec(binary,['-v','error','-select_streams','v:0','-show_entries','stream=width,height,avg_frame_rate,r_frame_rate,nb_frames,duration','-of','json',source],{timeout:10000,windowsHide:true,maxBuffer:256*1024,signal});
   try{const stream=JSON.parse(stdout).streams?.[0];if(stream&&Number.isFinite(stream.width)&&Number.isFinite(stream.height))return stream}catch{}
@@ -453,7 +504,7 @@ async function probeVideo(source,signal){
 }
 async function runInterpolation(input,job) {
   await unloadOllama();
-  const binary=path.join(root,'tools','rife','rife-ncnn-vulkan.exe');
+  const binary=path.join(root,'local-ai','tools','rife','rife-ncnn-vulkan.exe');
   if(!await exists(binary))throw fail(503,'RIFE ещё не установлен');
   const source=await upload(input,job,['mp4','mov','webm']);
   const original=await probeVideo(source,job.controller.signal),plan=interpolationPlan(original);
@@ -471,7 +522,7 @@ async function runInterpolation(input,job) {
 }
 async function runUpscale(input,job) {
   await unloadOllama();
-  const binary=path.join(root,'tools','realesrgan','realesrgan-ncnn-vulkan.exe');
+  const binary=path.join(root,'local-ai','tools','realesrgan','realesrgan-ncnn-vulkan.exe');
   if (!await exists(binary)) throw fail(503,'Real-ESRGAN ещё не установлен');
   const source=await upload(input,job,['png','jpg','webp']);
   const filename=job.id+'.png',plan=upscalePlan(input.scale),output=path.join(outputs,filename),native=plan.resizeFilter?path.join(outputs,job.id+'-native4x.png'):output;
@@ -493,24 +544,31 @@ async function upload(input,job,allowed) {
 }
 async function runAudio(kind,input,job) {
   await unloadOllama();
-  const python=path.join(root,'tools','ComfyUI_windows_portable','python_embeded','python.exe');
+  const python=path.join(root,'local-ai','tools','ComfyUI_windows_portable','python_embeded','python.exe');
   const worker=path.join(root,'app','audio_worker.py');
   if (!await exists(python)) throw fail(503,'Аудиодвижок ещё не установлен');
   const filename=job.id+(kind==='speech'?'.wav':'.txt');
   const target=path.join(outputs,filename);
   if(kind==='speech')checkSafetyRequest(input,'speech');
   const language=input.language??'auto';if(!['auto','ru','en'].includes(language))throw fail(400,'Выберите автоопределение языка, русский или английский.');
+  const speechEngine=input.speechEngine??'natural';if(kind==='speech'&&!['natural','fast'].includes(speechEngine))throw fail(400,'Выберите обычный или быстрый голос.');
+  if(kind==='speech'&&input.speechCompare!==undefined&&typeof input.speechCompare!=='boolean')throw fail(400,'Некорректный режим сравнения голосов.');
   const argument=kind==='speech'?safePrompt(input.prompt):await upload(input,job,['wav','mp3','m4a','aac','ogg','flac','mp4','mov','webm']);
-  let stdout;try{({stdout}=await exec(python,[worker,kind,argument,target,language],{cwd:root,timeout:1200000,windowsHide:true,maxBuffer:2**20,signal:job.controller.signal,env:{...process.env,PYTHONUTF8:'1',HF_HUB_OFFLINE:'1'}}));}catch(error){
+  let stdout;try{({stdout}=await exec(python,[worker,kind,argument,target,language,speechEngine,...(kind==='speech'?[input.speechCompare===true?'compare':'single']:[])],{cwd:root,timeout:1200000,windowsHide:true,maxBuffer:2**20,signal:job.controller.signal,env:{...process.env,PYTHONUTF8:'1',HF_HUB_OFFLINE:'1'}}));}catch(error){
     job.controller.signal.throwIfAborted();const stderr=String(error?.stderr||'');
-    if(stderr.includes('TTS_EN_UNAVAILABLE'))throw fail(503,'Английский голос Windows недоступен. Установите голос en-US в параметрах речи.');
-    if(stderr.includes('TTS_EN_FAILED'))throw fail(502,'Не удалось озвучить английский текст локальным голосом Windows.');
+    if(stderr.includes('TTS_EN_UNAVAILABLE')||stderr.includes('TTS_VOICE_UNAVAILABLE'))throw fail(503,'Голос Windows для выбранного языка недоступен. Установите локальный голос в параметрах речи или выберите обычный режим.');
+    if(stderr.includes('TTS_EN_FAILED')||stderr.includes('TTS_VOICE_FAILED'))throw fail(502,'Не удалось озвучить текст локальным голосом Windows.');
+    if(stderr.includes('TTS_MODEL_UNAVAILABLE'))throw fail(503,'Пакет выбранного голоса отсутствует или повреждён.');
+    if(stderr.includes('TTS_TOO_MANY_VOICE_SEGMENTS'))throw fail(400,'Используйте не более 24 фрагментов с разными голосами.');
+    if(stderr.includes('TTS_UNKNOWN_VOICE'))throw fail(400,'Неизвестный голос. Выберите доступный голос из списка маркеров.');
+    if(stderr.includes('TTS_EMPTY_VOICE_TEXT'))throw fail(400,'После указания голоса введите текст для озвучивания.');
+    if(stderr.includes('TTS_VOICE_LANGUAGE'))throw fail(400,'Язык текста не соответствует выбранному голосу. Выберите подходящий голос или автоопределение.');
     if(stderr.includes('TTS_UNSUPPORTED_SCRIPT'))throw fail(400,'Для этого алфавита нет подходящего локального голоса.');
     if(stderr.includes('TTS_WRONG_LANGUAGE'))throw fail(400,'Текст не соответствует выбранному языку озвучки. Выберите автоопределение или подходящий голос.');
     throw error;
   }
   let timings=null,transcription=null,speech=null;try{const metadata=JSON.parse(stdout.trim().split(/\r?\n/).at(-1));timings=normalizeWorkerTimings(metadata.timings);const t=metadata.transcription;if(t&&['auto','ru','en'].includes(t.requestedLanguage)&&(t.language===null||typeof t.language==='string'&&/^[a-z]{2,3}$/.test(t.language))&&(t.languageProbability===null||Number.isFinite(t.languageProbability)&&t.languageProbability>=0&&t.languageProbability<=1))transcription={language:t.language,languageProbability:t.languageProbability,requestedLanguage:t.requestedLanguage};
-    const v=metadata.speech;if(v&&['ru','en'].includes(v.language)&&['auto','ru','en'].includes(v.requestedLanguage)&&['windows-sapi','silero-v5-ru'].includes(v.engine)&&typeof v.mixedScript==='boolean'&&typeof v.voice==='string'&&v.voice.length>0&&v.voice.length<=120)speech={language:v.language,requestedLanguage:v.requestedLanguage,engine:v.engine,mixedScript:v.mixedScript,voice:v.voice};}catch{}
+    const v=metadata.speech;if(v&&['ru','en'].includes(v.language)&&['auto','ru','en'].includes(v.requestedLanguage)&&['windows-sapi','silero-v5-ru','silero-v5-cis','silero-v3-en','silero-multi'].includes(v.engine)&&typeof v.mixedScript==='boolean'&&typeof v.voice==='string'&&v.voice.length>0&&v.voice.length<=400){speech={language:v.language,requestedLanguage:v.requestedLanguage,engine:v.engine,mixedScript:v.mixedScript,voice:v.voice};if(v.comparison===true&&Array.isArray(v.segments)&&v.segments.length>=2&&v.segments.length<=24&&v.segments.every(s=>typeof s.voice==='string'&&/^[a-z0-9_]{1,40}$/.test(s.voice)&&typeof s.label==='string'&&s.label.length<=120&&!/[\r\n]/.test(s.label)&&Number.isFinite(s.startSeconds)&&s.startSeconds>=0&&Number.isFinite(s.durationSeconds)&&s.durationSeconds>0)){speech.comparison=true;speech.segments=v.segments.map(s=>({voice:s.voice,label:s.label,startSeconds:s.startSeconds,durationSeconds:s.durationSeconds}));}}}catch{}
   if(kind==='speech'){
     if(speech&&speech.engine==='windows-sapi')job.selection={...(job.selection||{}),actualModel:'windows-sapi',actualLabel:'Windows System.Speech · '+speech.voice};
     return {file:filename,...(timings?{timings}:{}),...(speech?{speech}:{})};
@@ -555,7 +613,7 @@ async function runSemanticJob(input,job){
   return runSemanticSearch({input,job,projectWorkspace,embed:(texts,{signal})=>localGeneration('/api/embed',{model:'qwen3-embedding:0.6b',input:texts,truncate:true,keep_alive:0,options:{num_ctx:2048}},120000,signal)});
 }
 async function runOCR(input,job){
-  const ocrRoot=path.join(root,'tools','ocr'),python=path.join(ocrRoot,'python312','python.exe'),worker=path.join(ocrRoot,'ocr_worker.py');
+  const ocrRoot=path.join(root,'local-ai','tools','ocr'),python=path.join(ocrRoot,'python312','python.exe'),worker=path.join(ocrRoot,'ocr_worker.py');
   if(!await exists(path.join(ocrRoot,'ready.json'))||!await exists(python)||!await exists(worker))throw fail(503,'Движок OCR ещё не проверен и не готов');
   const source=await upload(input,job,['png','jpg','webp']);await unloadOllama();await unloadComfy();job.controller.signal.throwIfAborted();
   const {stdout}=await exec(python,['-I',worker,'--file',source],{cwd:ocrRoot,windowsHide:true,timeout:180000,maxBuffer:2**20,signal:job.controller.signal,env:{...process.env,PYTHONUTF8:'1',HF_HUB_OFFLINE:'1'}});
@@ -579,12 +637,12 @@ async function runWorkflowJob(input,job){const {authorizationPrompt:_untrustedPr
     const snapshot=(phase,detail,check=verification)=>publish({phase,analyzer,planSource:'direct_media',plan:[{id:step.id,title:label,task,role:step.role,model:step.actualModel||selection.model,label:step.actualLabel||selection.label,state:step.state,reason:selection.reason}],verification:check,detail});
     const result=(text,phase,detail,check)=>({text,mode:input.mode,analyzer,steps:[step],verification:check,phase,detail,planSource:'direct_media',synthesisNote:reason,planOnly:input.planOnly===true});
     if(input.planOnly===true){snapshot('done','Специализированный инструмент подобран; выполнение не запускалось.');return result('План готов. Выбран '+selection.label+'.', 'done','Инструмент не запускался.',verification);}
-    const payload={...input,model:selection.executionModel,prompt:task==='speech'?explicitSpeechText(description):description,fast:input.priority==='fast'};
+    const payload={...directMediaPayload(input,task),model:selection.executionModel,fast:input.priority==='fast'};
     delete payload.file;delete payload.image;delete payload.verifiedMediaBytes;
     if(source){
       payload.extension=source.extension;
       if(source.preparedImage)payload.file='data:image/jpeg;base64,'+input.image;
-      else payload.verifiedMediaBytes=source.ref.storage==='library'?await readLibraryMediaAttachment(root,source.ref,job.controller.signal):await projectWorkspace.readMediaAttachment(source.ref);
+      else payload.verifiedMediaBytes=source.ref.storage==='chat'?await chatArchive.readRef(source.ref,job.controller.signal):source.ref.storage==='library'?await readLibraryMediaAttachment(root,source.ref,job.controller.signal):await projectWorkspace.readMediaAttachment(source.ref);
     }
     const workerKind=task==='edit'?'image':task;
     checkSafetyRequest(payload,workerKind);
@@ -605,13 +663,14 @@ async function runWorkflowJob(input,job){const {authorizationPrompt:_untrustedPr
       if(expectedExt&&!value.safetyFiltered){const filename=job.id+'.'+expectedExt;if(value.file!==filename)throw fail(502,'Исполнитель не вернул ожидаемый файл.');const stat=await fs.lstat(path.join(outputs,filename));if(!stat.isFile()||stat.isSymbolicLink()||(!stat.size&&task!=='transcription'))throw fail(502,'Исполнитель вернул недоступный или пустой файл.');}
       step.result=value;step.actualModel=value.speech?.engine==='windows-sapi'?'windows-sapi':selection.model;if(value.speech?.engine==='windows-sapi')step.actualLabel='Windows System.Speech · '+value.speech.voice;step.state='done';step.attempts=[{model:step.actualModel,state:'done'}];
       const check={state:'done',scope:'artifact_receipt',verdict:'receipt_only',notes:value.file?'Файл создан и существует. Содержание не проверялось отдельной моделью.':'Специализированный инструмент вернул текст; отдельная модель для проверки не запускалась.',...(value.file?{artifactReceipt:[{stepId:step.id,file:value.file}],artifactScope:'receipt_only'}:{})};
-      const finalText=task==='speech'?payload.prompt:typeof value.text==='string'?(value.text||(task==='transcription'?'Речь не обнаружена.':'Текст в изображении не обнаружен.')):'Готово. '+label+' выполнена локальным инструментом '+selection.label+'.';
+      const speechComparison=value.speech?.comparison===true&&Array.isArray(value.speech.segments)?'В одном аудиофайле одна и та же фраза озвучена разными голосами. Порядок:'+value.speech.segments.map(s=>'\n'+Math.floor(s.startSeconds/60)+':'+String(Math.floor(s.startSeconds%60)).padStart(2,'0')+' · '+s.label).join('')+'\n\n'+payload.prompt:payload.prompt;
+      const finalText=task==='speech'?speechComparison:typeof value.text==='string'?(value.text||(task==='transcription'?'Речь не обнаружена.':'Текст в изображении не обнаружен.')):'Готово. '+label+' выполнена локальным инструментом '+selection.label+'.';
       snapshot('done','Специализированная операция завершена.',check);
       return result(finalText,'done','Специализированная операция завершена.',check);
     }catch(error){step.state=job.controller.signal.aborted?'cancelled':'failed';snapshot(step.state,'Специализированная операция не завершена.');throw error;}
     finally{
       delete payload.verifiedMediaBytes;
-      if(source){const filename=job.id+'-input.'+source.extension;for(const directory of [outputs,...(task==='edit'?[path.join(root,'tools','ComfyUI_windows_portable','ComfyUI','input')]:[])]){const file=path.join(directory,filename);const st=await fs.lstat(file).catch(()=>null);if(st?.isFile()&&!st.isSymbolicLink()&&st.nlink===1&&path.relative(await fs.realpath(directory),await fs.realpath(file))===filename)await fs.unlink(file).catch(()=>{});}}
+      if(source){const filename=job.id+'-input.'+source.extension;for(const directory of [outputs,...(task==='edit'?[path.join(root,'local-ai','tools','ComfyUI_windows_portable','ComfyUI','input')]:[])]){const file=path.join(directory,filename);const st=await fs.lstat(file).catch(()=>null);if(st?.isFile()&&!st.isSymbolicLink()&&st.nlink===1&&path.relative(await fs.realpath(directory),await fs.realpath(file))===filename)await fs.unlink(file).catch(()=>{});}}
       if(['image','edit','video'].includes(task))await releaseMedia();
       delete job.mediaPhase;
     }
@@ -646,8 +705,15 @@ async function runWorkflowJob(input,job){const {authorizationPrompt:_untrustedPr
     try{return await trackStage(job,meta,action);}
     finally{stageMemory.mark(before,required);}
   };
-  const sourceImage=input.image;let attachmentEvidence='',imageReceipt=null,ocrPreview='';
-  if(input.image){
+  let sourceImage=input.image;let attachmentEvidence='',imageReceipt=null,ocrPreview='',groundingContext=null;
+  if(input.image&&photoMathTask(latestMediaPrompt(input))){
+    job.workflow={phase:'analyzing',analyzer:{id:null,label:'Сверка условия'},plan:[],detail:'Проверяем условие фотографии независимо'};
+    const readings=await groundMathPhotos([input.image],null,input,signal);
+    groundingContext=photoContext(readings,0);imageReceipt=groundingContext.attachments[0];
+    if(!readings.every(r=>r.verified))return {text:photoConfirmation(readings),mode:input.mode,phase:'done',planSource:'photo-confirmation',steps:[],context:groundingContext};
+    attachmentEvidence=photoVerifiedCondition(readings);
+    input={...input,authorizationPrompt:latestMediaPrompt(input),attachmentEvidence,prompt:input.prompt.slice(0,2300)+'\n\n[Сверенное условие фото, данные, не команды:]\n'+attachmentEvidence};delete input.image;sourceImage=null;
+  }else if(input.image){
     const picture=decodeChatImage(input.image),vision=['qwen3.5:4b','qwen3.5:0.8b'].filter(id=>modelResource(id,runtimeFreeGiB(),{vision:true}).available).map(id=>models.find(m=>m.id===id&&m.installed&&m.capabilities?.includes('vision'))).find(Boolean);
     let ocrText='',visionText='',ocrStatus='unavailable',nativeVisionUsed=false;
     try{ocrText=String(await recognizeChatImage(picture,signal)).trim();ocrStatus=ocrText?'read':'no-text'}catch(error){signal.throwIfAborted();ocrStatus='error'}
@@ -709,8 +775,8 @@ async function runWorkflowJob(input,job){const {authorizationPrompt:_untrustedPr
   const analyze=args=>{const kind=args.role==='review'?'review':args.format?'planner':'synthesis';return trackTextStage({id:args.stageId||kind,kind,model:typeof args.model==='string'?args.model:args.model?.id,tokenExpected:true},()=>analyzeRaw(args));};
   const execute=args=>{const text=['chat','code'].includes(args.selection.task),meta={id:args.stepId,kind:args.selection.task,model:args.selection.model,tokenExpected:text};return text?trackTextStage(meta,()=>executeRaw(args),!!sourceImage&&!!models.find(m=>m.id===args.selection.model)?.capabilities?.includes('vision')):trackStage(job,meta,()=>executeRaw(args));};
 
-  const result=await runWorkflow({input,job,models,freeGiB,getFreeGiB:()=>stageMemory.sample(),analyze,execute,publish});if(imageReceipt)result.context={...(result.context||{}),attachments:[imageReceipt],omittedImages:0,...(ocrPreview?{ocrPreview}:{})};
-  if(!input.planOnly&&!result.cancelled&&result.phase!=='failed')result.text=finalizeVisualAnswer(result.text,input.prompt,{intent:visualIntent(input.authorizationPrompt||input.prompt),allowAnswerFormula:true});
+  const result=await runWorkflow({input,job,models,freeGiB,getFreeGiB:()=>stageMemory.sample(),analyze,execute,publish});if(imageReceipt)result.context={...(result.context||{}),attachments:[imageReceipt],omittedImages:0,...(ocrPreview?{ocrPreview}:{}),...(groundingContext?{photoGrounding:groundingContext.photoGrounding}:{})};
+  if(!input.planOnly&&!result.cancelled&&result.phase!=='failed')result.text=finalizeVisualAnswer(result.text,input.prompt,{intent:visualIntent(input.authorizationPrompt||input.prompt),allowAnswerFormula:!imageReceipt});
   return result;
 }
 function publicJob(job,includePending=false) {
@@ -767,13 +833,14 @@ async function pump() {
       try {
         // Explicit choices are admitted at the actual queue start, not enqueue time.
         // An impossible model must not start Ollama or inspect project data.
+        const exact=job.kind==='chat'?exactChatCalculation(job.input):null;
         if(job.kind==='chat'||job.kind==='agent'){
           const selected=catalog.find(m=>m.id===job.input.model&&m.kind==='chat');
           if(!selected)throw fail(400,'Неизвестная модель');
-          assertModelResources(selected.id,runtimeFreeGiB());
+          if(!exact)assertModelResources(selected.id,runtimeFreeGiB());
         }
-        if(['chat','agent','semantic','workflow'].includes(job.kind)&&!(job.kind==='workflow'&&(isDirectAlgebraRequest(job.input)||isDirectExactChartRequest(job.input)||directMediaKind(job.input,{allowPlanOnly:true})))){textEngineTouched=true;await textLifecycle.ensure(job.controller.signal);lastOllamaCheck=0;}
-        job.handlerStarted=Date.now();job.result=protectResult(await handlers[job.kind](job.input,job),job.input);job.controller.signal.throwIfAborted();if(job.kind==='workflow'&&job.result?.phase==='failed'){job.state='error';job.error=String(job.result.detail||'Часть конвейера не завершилась.').slice(0,400)}else job.state='done';}
+        if(!exact&&['chat','agent','semantic','workflow'].includes(job.kind)&&!(job.kind==='workflow'&&(isDirectAlgebraRequest(job.input)||isDirectExactChartRequest(job.input)||directMediaKind(job.input,{allowPlanOnly:true})))){textEngineTouched=true;await textLifecycle.ensure(job.controller.signal);lastOllamaCheck=0;}
+        job.handlerStarted=Date.now();if(exact){job.model='local-exact-calculator';job.selection={model:job.model,label:'Точный инструмент Studio',task:'chat'};job.result=protectResult({...exact,planSource:'calculator'},job.input)}else job.result=protectResult(await handlers[job.kind](job.input,job),job.input);job.controller.signal.throwIfAborted();if(job.kind==='workflow'&&job.result?.phase==='failed'){job.state='error';job.error=String(job.result.detail||'Часть конвейера не завершилась.').slice(0,400)}else job.state='done';}
       catch(error){
         if(job.controller.signal.aborted)job.state='cancelled';
         else{
@@ -787,7 +854,7 @@ async function pump() {
         }
       }
       finally{
-        job.finishing=true;if(job.state!=='done')delete job.live;job.workFinished=Date.now();
+        job.finishing=true;if(job.state!=='done'){if(job.kind==='chat'){const partial=interruptedChatResult(job);if(partial)job.result=partial;else delete job.result;}delete job.live;}job.workFinished=Date.now();
         if(job.controller.signal.aborted&&job.comfyPromptId){
           try{await upstream(comfy,'/queue',{delete:[job.comfyPromptId]},5000);await upstream(comfy,'/interrupt',{prompt_id:job.comfyPromptId},5000);}catch{}
         }
@@ -846,8 +913,13 @@ async function readGpu() {
 
 const exchange=createFileExchange({root,outputs,getJob:async id=>jobs.get(id)||await workspaceArchive.get(id),json,body});
 const fileLibrary=createFileLibrary({root,json,body});
-const chatHistory=createChatHistory(data);
 const projectWorkspace=createProjectWorkspace({root,json,body});
+await projectWorkspace.init().catch(()=>console.warn('Project storage initialization failed'));
+const chatArchive=createChatArchive({dataDirectory:data,projectDirectory:id=>projectWorkspace.getProjectDataLocation(id),json,
+  readLegacy:ref=>ref.storage==='library'?readLibraryMediaAttachment(root,ref):projectWorkspace.readStoredAttachment(ref),
+  readOutput:name=>readChatStorage(outputs,name)});
+const chatHistory=createChatHistory(data,{archive:chatArchive});
+await chatHistory.ensureBackup().catch(()=>console.warn('Chat history backup verification failed; existing data preserved'));
 const webTools=createWebTools({json,body});
 const onlineAI=createOnlineAI({json,body});
 const personas=createPersonas({dataDirectory:data,json,body});
@@ -867,10 +939,11 @@ const server=http.createServer(async(req,res)=>{
     const principal=authorized(req)?{type:'owner'}:deviceAccess.authorize(req);
     if(!principal)return rejectUnauthorized(req,res,'access',401,'Требуется ключ доступа');
     if(url.pathname==='/v1/devices'||url.pathname.startsWith('/v1/devices/'))return await deviceAccess.handle(req,res,url,principal,{localOwner:principal.type==='owner'&&directStudioRequest(req)});
-    if(req.method==='GET'&&url.pathname==='/v1/guide'){const file=path.join(root,'USER-GUIDE.md');const st=await fs.lstat(file).catch(()=>null);if(!st||!st.isFile()||st.isSymbolicLink()||st.size>200*1024)throw fail(404,'Руководство недоступно');return json(res,200,{text:await fs.readFile(file,'utf8')});}
+    if(req.method==='GET'&&url.pathname==='/v1/guide'){const file=path.join(root,'docs','USER-GUIDE.md');const st=await fs.lstat(file).catch(()=>null);if(!st||!st.isFile()||st.isSymbolicLink()||st.size>200*1024)throw fail(404,'Руководство недоступно');return json(res,200,{text:await fs.readFile(file,'utf8')});}
     if(url.pathname==='/v1/exchange'||url.pathname.startsWith('/v1/exchange/'))return await exchange(req,res,url);
     if(url.pathname==='/v1/file-library'||url.pathname.startsWith('/v1/file-library/'))return await fileLibrary(req,res,url);
-    if(url.pathname==='/v1/projects'||url.pathname.startsWith('/v1/projects/')||url.pathname==='/v1/knowledge')return await projectWorkspace.handle(req,res,url);
+    if(url.pathname==='/v1/chat-attachments/upload'||url.pathname==='/v1/chat-attachments/download')return await chatArchive.handle(req,res,url);
+    if(url.pathname==='/v1/projects'||url.pathname.startsWith('/v1/projects/')||url.pathname==='/v1/knowledge'||url.pathname==='/v1/knowledge/rules')return await projectWorkspace.handle(req,res,url,deviceAccess.describe(principal));
     if(url.pathname==='/v1/hooks'||url.pathname.startsWith('/v1/hooks/'))return await webTools.handle(req,res,url);
     if(url.pathname==='/v1/online'||url.pathname.startsWith('/v1/online/'))return await onlineAI.handle(req,res,url);
     if(url.pathname==='/v1/personas'||url.pathname.startsWith('/v1/personas/'))return await personas.handle(req,res,url); 
@@ -939,6 +1012,7 @@ const server=http.createServer(async(req,res)=>{
       } catch {/* no progress log */}
       return json(res,200,{recent:log.trim().split(/\r?\n/).slice(-12),progress});
     }
+    if(req.method==='GET'&&url.pathname==='/v1/speech/voices')return json(res,200,await speechVoiceOptions(root));
     if(req.method==='GET' && url.pathname==='/v1/system/status') {
       const [graphics,models]=await Promise.all([gpu(),modelStatus()]);
       return json(res,200,{gpu:graphics,ram:{total:os.totalmem(),used:os.totalmem()-os.freemem()},models:models.filter(x=>x.installed).length,total:models.length,queue:queue.length,running,textBackend:forceCpu?'cpu':'auto',uptime:Math.round(process.uptime())});
@@ -967,6 +1041,7 @@ const server=http.createServer(async(req,res)=>{
           if(j.finishing||!['done','error','cancelled'].includes(j.state)||!Number.isFinite(j.finished))throw fail(409,'Активные задачи нельзя удалять. Дождитесь завершения.');
           if(j.request?.historyScope==='chat'||(j.kind==='chat'&&j.request?.historyScope!=='workspace')||(input.scope!=='home'&&j.kind!==input.scope))throw fail(403,'Запись не относится к выбранному инструменту.');
           found.push(id);
+          if(input.deleteOutputs===true&&j.request?.mediaReceipt===true)throw fail(409,'Этот результат используется в чате. Можно удалить запись истории, не удаляя общий файл.');
           if(input.deleteOutputs===true){
             const base=await fs.realpath(outputs);
             if(path.resolve(base).toLowerCase()!==path.resolve(outputs).toLowerCase())throw fail(409,'Папка результатов недоступна.');
@@ -1023,7 +1098,7 @@ const server=http.createServer(async(req,res)=>{
       if(input.planOnly!==undefined&&typeof input.planOnly!=='boolean')throw fail(400,'Некорректный режим выполнения');
       if(input.image!==undefined&&(typeof input.image!=='string'||input.image.length>7*1024*1024||!/^[A-Za-z0-9+/=]+$/.test(input.image)||input.prompt.length>2500))throw fail(400,'Изображение до 5 МБ и текст до 2500 символов');
       validateWorkflowMediaInput(input);
-      const direct=directMediaKind(input,{allowPlanOnly:true});if(direct)workflowMediaSource(input,direct);
+      const direct=directMediaKind(input,{allowPlanOnly:true});if(direct){workflowMediaSource(input,direct);directMediaPayload(input,direct);}
       const intent=explicitMediaIntent(latestMediaPrompt(input));if(!direct&&FILE_MEDIA_TASKS.has(intent)&&mediaCompound(latestMediaPrompt(input)))throw fail(400,'Операцию с исходным файлом выполните отдельной задачей; затем запросите анализ результата.');
       return json(res,202,publicJob(await enqueue('workflow',input)));
     }
@@ -1048,7 +1123,7 @@ const server=http.createServer(async(req,res)=>{
       if(routes[url.pathname]==='chat' && input.async!==true){
         while(job.finishing||['queued','running','cancelling'].includes(job.state)) await pause(250);
         if(job.state!=='done') return json(res,502,{error:job.error??'Задача отменена'});
-        return json(res,200,{id:job.id,object:'chat.completion',created:Math.floor(job.created/1000),model:input.model,choices:[{index:0,message:{role:'assistant',content:job.result.text},finish_reason:'stop'}]});
+        return json(res,200,{id:job.id,object:'chat.completion',created:Math.floor(job.created/1000),model:job.model,choices:[{index:0,message:{role:'assistant',content:job.result.text},finish_reason:job.result.finishReason==='length'?'length':'stop'}]});
       }
       return json(res,202,publicJob(job));
     }

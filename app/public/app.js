@@ -1,3 +1,220 @@
+/* BEGIN CHAT INTENT */
+/* Browser routing: mirrors app/media-intent.mjs; parity is tested. */
+(()=>{
+function visualRequest(text){
+  const s=String(text||'');
+  if(visualOptOut(s))return null;
+  if(/(?:сравни.{0,30}(?:версии|код)|покажи изменения|\bdiff\b|\bcode review\b)/iu.test(s))return 'diff';
+  if(/(?:чек.?лист|список задач|checklist)/iu.test(s))return 'checklist';
+  return /(?:учебн.{0,12}карточ|флеш.?карт|flashcards?|карточки для запоминания)/iu.test(s)?'cards':
+    /(?:диаграмм|визуализац|интерактивн.{0,30}график|(?:постро|нарис|покаж|визуализ).{0,80}график|\by\s*=\s*[^;\n]{1,60}|\b(?:plot|chart|histogram|scatter plot|pie chart)\b)/iu.test(s)?'chart':null;
+}
+function visualOptOut(text){
+  return /(?:без\s+(?:график|диаграмм|визуализац)|не\s+(?:нужно\s+|надо\s+)?(?:строй|строить|рисуй|рисовать|показывай|показывать)\s+(?:график|диаграмм|визуализац)|(?:no|without)\s+(?:charts?|plots?|visuali[sz]ations?))/iu.test(String(text||''));
+}
+const requestPrefix=/^(?:(?:пожалуйста|please)\s*,?\s*)?(?:(?:я\s+)?(?:хочу|хотел[а]?\s+бы|мне\s+(?:нужно|надо))\s*,?\s*(?:чтобы\s+(?:ты|вы)\s+)?|(?:а\s+)?(?:можешь|можете|сможешь|мог\s+бы|могла\s+бы)\s+(?:ты\s+)?|(?:i\s+(?:want|would\s+like)\s+(?:you\s+)?to\s+|(?:can|could|would)\s+you\s+))?/iu;
+const creation=/^(?:созда(?:й|йте|ть|л[аи]?)|сдела(?:й|йте|ть|л[аи]?)|сгенериру(?:й|йте)|сгенерирова(?:ть|л[аи]?)|нарису(?:й|йте)|нарисова(?:ть|л[аи]?)|подготов(?:ь|ьте|ить|ил[аи]?)|generate|create|draw|make)\s+([\s\S]+)$/iu;
+const imageNoun=/^(?:изображени[еяю]|картинк[ауие]|картин[ауеы]|фото(?:графи[юяи])?|арт|иллюстраци[юяи]|рендер|постер|image|picture|photo|illustration|poster)(?=$|[\s,:.!?])/iu;
+const videoNoun=/^(?:видео(?:ролик)?|ролик|анимаци[юяи]|клип|video|animation|clip)(?=$|[\s,:.!?])/iu;
+const blockedLead=/^(?:промпт|описани[ея]|инструкци[юя]|план|код|текст|пример|шаблон|обзор|урок|prompt|description|tutorial|code|text|instructions?|example|plan|template)(?=$|[\s,:.!?])/iu;
+function targetNoun(value){
+ let v=value.trim();
+ for(let i=0;i<5;i++){
+  if(blockedLead.test(v))return null;
+  if(imageNoun.test(v))return 'image';
+  if(videoNoun.test(v))return 'video';
+  const m=/^[\p{L}-]+\s+/u.exec(v);if(!m)return null;
+  v=v.slice(m[0].length);
+ }
+ return null;
+}
+function latestMediaPrompt(input){
+ const raw=typeof input?.userPrompt==='string'?input.userPrompt:String(input?.prompt||'');
+ return raw.split(/\n\s*\[(?:Предыдущий диалог|Текст файла|Данные приложенного изображения|Веб-источники)(?=$|[\s\]])/iu,1)[0].trim();
+}
+const imageCue=/(?:фото|картинк|изображени|picture|image|photo)/iu;
+const audioCue=/(?:аудио|запис[ьи]|реч[ьи]|голос|звук|видео|audio|speech|recording|voice|video)/iu;
+const videoCue=/(?:видео|ролик|video|clip|fps|кадр)/iu;
+const textCue=/(?:текст|надпис|букв|text|caption|letters)/iu;
+// A TTS engine reads bytes literally. Do not pass the instruction itself,
+// historical context or a multi-stage request as speech content.
+const lead=/^(?:(?:а\s+теперь|теперь|а\s+ещ[её]|затем|потом|сначала|после\s+этого|then|first|now)\s*,?\s+)?(?:(?:пожалуйста|please)\s*,?\s*)?(?:(?:я\s+)?(?:хочу|хотел[а]?\s+бы|мне\s+(?:нужно|надо))\s*,?\s*(?:чтобы\s+(?:ты|вы)\s+)?|(?:а\s+)?(?:можешь|можете|сможешь|мог\s+бы|могла\s+бы)\s+(?:ты\s+)?|(?:i\s+(?:want|would\s+like)\s+(?:you\s+)?to\s+|(?:can|could|would)\s+you\s+))?/iu;
+const command=/^(?:озвуч(?:ь|ьте|ить|ил[аи]?)|прочита(?:й|йте|ть|л[аи]?)\s+вслух|read\s+aloud|voice)(?=$|[\s,:：«“"'])/iu;
+
+const createSpeech=/^(?:сдела(?:й|йте|ть|л[аи]?)|созда(?:й|йте|ть|л[аи]?)|сгенериру(?:й|йте)|сгенерирова(?:ть|л[аи]?)|подготов(?:ь|ьте|ить|ил[аи]?)|make|create|generate|produce)\s+(?:(?:мне|для\s+меня|пожалуйста|a|an|the|me|some)\s+)*(?:(?:голосов(?:ую|ое)|аудио)\s+)?(?:о?звучк[ауеи]|озвучивани[еяю]|аудиоверси[юяи]|аудиозапис[ьи]|голосов(?:ое|ую)\s+(?:сообщение|запись)|voiceover|voice-over|voice\s+recording|speech|audio\s+(?:recording|version))(?=$|[\s,:：«“"'.!?])/iu;
+const comparisonCue=/(?:\b(?:several|different|various|multiple|three|four)\s+(?:different\s+)?voices\b|(?:разн\p{L}*|различн\p{L}*|нескольк\p{L}*|трем[яё]|четырьмя)\s+(?:разн\p{L}*\s+)?голос\p{L}*)/iu;
+const referenceCue=/(?:\b(?:this|the\s+following|that)\s+(?:phrase|sentence|text|message)\b|(?:вот\s+)?(?:эт\p{L}*|следующ\p{L}*|данн\p{L}*)\s+(?:текст\p{L}*|фраз\p{L}*|предложени\p{L}*|сообщени\p{L}*)|^(?:текст|фраз\p{L}*|предложени\p{L}*)\b)/iu;
+
+const label=/^(?:(?:вот\s+)?(?:этот|следующий)\s+текст|текст|фразу|the\s+(?:following\s+)?text|this\s+text)\s*(?=$|[\s:：«“"'])/iu;
+const quotes=/^[«“"']([^»”"']+)[»”"']/u;
+function parsedSpeechCommand(prompt){
+  const value=String(prompt||'').trim().replace(/^(?:смотри|слушай|так|look|listen|okay)\s*,\s*/iu,'').replace(lead,'').replace(/^(?:мне|для\s+меня|пожалуйста)\s*,?\s+/iu,'');
+  const direct=command.exec(value),created=direct?null:createSpeech.exec(value),match=direct||created;if(!match)return null;
+  return {created:!!created,body:value.slice(match[0].length).replace(/^\s*,?\s*(?:пожалуйста|please)\s*,?\s*/iu,'').trim()};
+}
+function speechBody(prompt){return parsedSpeechCommand(prompt)?.body??null}
+function startsSpeechRequest(prompt){return speechBody(prompt)!==null}
+function labeled(body){return body.replace(label,'').trim()}
+function hasLiteralSpeechColon(prompt){
+  const body=speechBody(prompt);return body!==null&&/^[:：]\s*[^«“"'\s]/u.test(labeled(body));
+}
+// A colon inside a voice marker is not a literal delimiter. Without an actual
+// delimiter a subsequent explicit separate task belongs to the workflow planner.
+function speechCompound(prompt){
+  const s=String(prompt||'').replace(/[«“"][^»”"\n]*[»”"]/gu,'');
+  return /(?:[.!?;]\s*(?:(?:затем|потом|после\s+этого|then)\s*,?\s*)?|(?:^|[,;\s])(?:и|а\s+затем|а\s+потом|затем|потом|после\s+этого|and\s+then|and|then)\s+)(?:реши|объясни|проанализируй|напиши|проверь|опиши|расскажи|создай|сгенерируй|сделай|нарисуй|озвучь|прочитай|отредактируй|улучши|увеличь|распознай|расшифруй|solve|explain|analyze|write|verify|describe|generate|create|draw|make|edit|transcribe|read\s+aloud)(?=$|[\s,:.!?])/iu.test(s);
+}
+function implicitText(body){
+  const clean=body.replace(/\((?:(?:голос|voice)\s*:\s*[^()\r\n]+|aidar|айдар|eugene|евгений|женя|baya|бая|xenia|ксения|kseniya|ксюша|ксения\s+2|мужской|женский|мужским\s+голосом|женским\s+голосом)\)/giu,'').trim();
+  if(!clean||!/[^\s.,!?;:]/u.test(clean))return '';
+  // References to text not actually supplied must be resolved by the planner.
+  if(/^(?:(?:вот\s+)?(?:это|его|её|ее|их|текст|фразу|ответ|сообщение|этот\s+текст|эту\s+фразу|(?:мой|свой|предыдущий|последний|вышеуказанный)\s+(?:ответ|текст|сообщение)|(?:предыдущую|последнюю)\s+фразу)|it|this|that|the\s+(?:previous|last|above)\s+(?:answer|text|message)|your\s+(?:answer|response)|(?:the|this)\s+text)[\s.!?]*$/iu.test(clean))return '';
+  if(/^(?:текст|фразу|приветствие|стихотворение|рассказ)\s+(?:о|об|про|для|на\s+тему)\s+|^(?:a|the)\s+(?:text|story|poem|greeting)\s+(?:about|for)\s+/iu.test(clean))return '';
+  if(speechCompound(body))return '';
+  return body.trim().slice(0,4000);
+}
+// Separate a supplied utterance from natural-language delivery instructions.
+// A comparison cue counts only in the instruction envelope, not inside speech.
+// Explicit "озвучь" blocks are independent. Their offsets refer to the
+// original composer string; delimiters and unrelated paragraphs are not spoken.
+function speechBlocks(prompt){
+  const text=String(prompt||'');
+  const first=/^\s*озвуч(?:ь|ьте)(?=$|[\s:：(,])/iu.exec(text);
+  if(!first)return [];
+  const quoted=[...text.matchAll(/«[^»\r\n]*»|“[^”\r\n]*”|"[^"\r\n]*"/gu)].map(m=>[m.index,m.index+m[0].length]);
+  const inside=i=>quoted.some(([a,b])=>i>a&&i<b);
+  const commands=[...text.matchAll(/(?<![\p{L}\p{N}_])озвуч(?:ь|ьте)(?=$|[\s:：(,])/giu)].filter(m=>!inside(m.index));
+  if(!commands.length||commands[0].index!==first[0].search(/озвуч/iu))return [];
+  return commands.map((m,index)=>{
+    const start=m.index,limit=commands[index+1]?.index??text.length;
+    const lead=/^[ \t]*[:：]?[ \t]*/u.exec(text.slice(start+m[0].length,limit))[0];
+    const bodyStart=start+m[0].length+lead.length;
+    let end=limit,terminated=false,boundary='';
+    for(const delimiter of text.slice(bodyStart,limit).matchAll(/\(\s*\)|\r?\n/gu)){
+      const pos=bodyStart+delimiter.index;
+      if(inside(pos))continue;
+      // A line break before the utterance (after the command or its voice)
+      // is allowed; a line break after actual speech ends that utterance.
+      if(delimiter[0][0]!=='('&&!text.slice(bodyStart,pos).replace(/\(\s*(?:голос|voice)\s*:\s*[^()\r\n]+\)/giu,'').trim())continue;
+      end=pos;terminated=true;boundary=delimiter[0][0]==='('?'stop':'paragraph';break;
+    }
+    const body=text.slice(bodyStart,end),voice=/\(\s*(?:голос|voice)\s*:\s*([^()\r\n]{1,80})\)/iu.exec(body);
+    return {index,start,bodyStart,end,terminated,boundary,body,voice:voice?.[1]?.trim()||''};
+  });
+}
+function scopedSpeechText(prompt){
+  const blocks=speechBlocks(prompt);
+  if(!blocks.length||(blocks.length===1&&!blocks[0].terminated))return null;
+  // Keep the existing natural-language envelope, e.g. "Озвучь эту фразу
+  // разными голосами:\nПривет!", unless there is a genuine second command.
+  if(blocks.length===1&&blocks[0].boundary==='paragraph'&&!blocks[0].voice&&!/^\s*озвуч(?:ь|ьте)[ \t]*[:：]/iu.test(String(prompt))&&(referenceCue.test(blocks[0].body)||comparisonCue.test(blocks[0].body)))return null;
+  const literalBlocks=blocks.map(b=>{
+    let body=b.body.trim();
+    const suffix=/\(\s*(?:голос|voice)\s*:\s*[^()\r\n]{1,80}\)\s*$/iu.exec(body);
+    if(suffix&&suffix.index>0&&!/\(\s*(?:голос|voice)\s*:/iu.test(body.slice(0,suffix.index)))body=suffix[0].trim()+' '+body.slice(0,suffix.index).trim();
+    const literal=body.replace(/\(\s*(?:голос|voice)\s*:\s*[^()\r\n]{1,80}\)/giu,'').trim();
+    return {body,literal};
+  }).filter(b=>/[\p{L}\p{N}]/u.test(b.literal));
+  if(!literalBlocks.length)return {literal:'',comparison:false,compound:false};
+  const explicit=literalBlocks.some(b=>/\(\s*(?:голос|voice)\s*:/iu.test(b.body));
+  const literal=literalBlocks.map(b=>{
+    if(!explicit||/^\(\s*(?:голос|voice)\s*:/iu.test(b.body))return b.body;
+    const ru=(b.literal.match(/\p{Script=Cyrillic}/gu)||[]).length,en=(b.literal.match(/\p{Script=Latin}/gu)||[]).length;
+    return '(голос: '+(en>ru?'en_0':'xenia')+') '+b.body;
+  }).join('\n').slice(0,4000);
+  return {literal,comparison:false,compound:false};
+}
+function speechRequestDetails(prompt){
+  const scoped=scopedSpeechText(prompt);if(scoped)return scoped;
+  const parsed=parsedSpeechCommand(prompt);if(!parsed)return null;
+  const body=parsed.body,raw=labeled(body);
+  const headerCue=h=>referenceCue.test(h)||comparisonCue.test(h)||/^(?:вот\s+)?(?:текст\p{L}*|фраз\p{L}*|предложени\p{L}*|сообщени\p{L}*|the\s+text|the\s+phrase|the\s+sentence)(?=$|\s|[,:.!?])/iu.test(h);
+  const result=(literal,header='',tail='',literalBoundary=false)=>({literal:String(literal||'').trim().slice(0,4000),comparison:comparisonCue.test(header+' '+tail),compound:speechCompound(header)||speechCompound(tail)||(!literalBoundary&&speechCompound(literal))});
+  // Explicit quote or colon immediately after the command.
+  const firstQuote=quotes.exec(raw.replace(/^[:：]\s*/u,''));
+  if(firstQuote){const q=raw.replace(/^[:：]\s*/u,'');return result(firstQuote[1],'',q.slice(firstQuote[0].length),true)}
+  if(/^[:：]/u.test(raw))return result(raw.slice(1),'','',true);
+  // The common spoken instruction followed by the actual text on a new line.
+  const lines=/^([^\r\n]{1,500})\r?\n\s*([\s\S]+)$/u.exec(body);
+  if(lines&&headerCue(lines[1]))return result(lines[2],lines[1],'',true);
+  // Voice count/style instruction ending in a colon. A colon inside a marker
+  // such as (голос: Бая) is deliberately not a header separator.
+  const colon=/^([^():：\r\n]{1,500})[:：]\s*([\s\S]+)$/u.exec(body);
+  if(colon&&headerCue(colon[1]))return result(colon[2],colon[1],'',true);
+  const quote=/^([^«“"'\r\n]{1,500})[«“"']([^»”"']+)[»”"']([\s\S]*)$/u.exec(body);
+  if(quote&&headerCue(quote[1]))return result(quote[2],quote[1],quote[3],true);
+  // A task requesting unspecified text or merely referring to earlier text
+  // belongs to the planner. Never synthesize its natural-language instruction.
+  if(headerCue(body)&&(/^(?:вот\s+)?(?:эт\p{L}*|следующ\p{L}*|данн\p{L}*)\s/u.test(body)||comparisonCue.test(body)||parsed.created))return result('',body);
+  if(/^(?:текст|фразу|приветствие|стихотворение|рассказ)\s+(?:о|об|про|для|на\s+тему)\s+|^(?:a|the)\s+(?:text|story|poem|greeting)\s+(?:about|for)\s+/iu.test(body))return result('',body);
+  return result(implicitText(raw));
+}
+
+function explicitSpeechText(prompt){
+  const value=String(prompt||'').trim(),details=speechRequestDetails(value);
+  if(details)return details.literal;
+  // Preserve previously supported explicit quoted/colon clauses in genuine
+  // multi-stage workflows; never infer an undelimited embedded command.
+  const quoted=/(?:озвуч(?:ь|ьте|ить|ил[аи]?)|прочита(?:й|йте|ть|л[аи]?)\s+вслух|read\s+aloud|voice)\s*(?:этот\s+текст|текст|фразу|the\s+text)?\s*[:：]?\s*[«“"']([^»”"']+)[»”"']/iu.exec(value);
+  if(quoted)return quoted[1].trim().slice(0,4000);
+  const literal=/(?:озвуч(?:ь|ьте|ить|ил[аи]?)|прочита(?:й|йте|ть|л[аи]?)\s+вслух|read\s+aloud|voice)\s*(?:этот\s+текст|текст|фразу|the\s+text)?\s*[:：]\s*([\s\S]+)$/iu.exec(value);
+  return literal?literal[1].trim().slice(0,4000):'';
+}
+
+function explicitMediaIntent(prompt){
+ const raw=String(prompt||'').trim();
+ if(!raw)return null;
+ const marker=/^создай\s+(изображение|видео)\s*[:：]\s*\S/iu.exec(raw);
+ if(marker)return marker[1].toLowerCase()==='видео'?'video':'image';
+ if(startsSpeechRequest(raw))return 'speech';
+ if(/^распознай\s+текст\s+на\s+фото(?=$|[\s,:.!?])/iu.test(raw))return 'ocr';
+ if(/^распознай\s+речь(?=$|[\s,:.!?])/iu.test(raw))return 'transcription';
+ if(/^улучши\s+фото(?=$|[\s,:.!?])/iu.test(raw))return 'upscale';
+ if(/^сделай\s+видео\s+плавнее(?=$|[\s,:.!?])/iu.test(raw))return 'interpolate';
+ if(visualRequest(raw)==='chart'||window.StudioChart3D?.wantsSurface(raw))return null;
+ let s=raw.replace(/^(?:(?:а\s+теперь|теперь|а\s+ещ[её]|затем|потом|сначала|после этого|then|first|now)\s*,?\s+)/iu,'').replace(requestPrefix,'').replace(/^(?:мне|для\s+меня|пожалуйста)\s*,?\s+/iu,'').trim();
+ if(!s||/^(?:не\s|don't\s|do\s+not\s|no\s|как\s|почему\s|расскажи|объясни|опиши|how\s|why\s|explain\b|describe\b)/iu.test(s))return null;
+ if(/^(?:озвуч(?:ь|ьте|ить|ил[аи]?)(?=$|[\s:«"“])|прочита(?:й|йте|ть|л[аи]?)\s+вслух|read\s+aloud|voice(?=$|[\s:]))/iu.test(s))return 'speech';
+ if(/^(?:распозна(?:й|йте|ть|л[аи]?)|расшифру(?:й|йте)|расшифрова(?:ть|л[аи]?)|перевед(?:и|ите)|перевести|перев[её]л[аи]?|транскрибиру(?:й|йте)|транскрибирова(?:ть|л[аи]?)|transcribe|convert)\s+/iu.test(s)&&audioCue.test(s))return 'transcription';
+ if(/^(?:прочита(?:й|йте|ть|л[аи]?)|перенес(?:и|ите)|перенести|распозна(?:й|йте|ть|л[аи]?)|извлек(?:и|ите|ать)|извлечь|извл[её]к[аи]?|перепиш(?:и|ите)|перепис(?:ать|ал[аи]?)|счита(?:й|йте|ть|л[аи]?)|extract|recognize|read)\s+/iu.test(s)&&textCue.test(s)&&imageCue.test(s))return 'ocr';
+ if(/^(?:увелич(?:ь|ьте|ить|ил[аи]?)|улучш(?:и|ите|ить|ил[аи]?)|повыс(?:ь|ьте|ить|ил[аи]?)|сдела(?:й|йте|ть|л[аи]?)|интерполиру(?:й|йте)|интерполирова(?:ть|л[аи]?)|increase|improve|enhance|interpolate|smooth)\s+/iu.test(s)&&videoCue.test(s)&&/(?:fps|плавн|интерполяц|частот|кадр|smooth|frame.?rate|interpolat)/iu.test(s))return 'interpolate';
+ if(/^(?:увелич(?:ь|ьте|ить|ил[аи]?)|улучш(?:и|ите|ить|ил[аи]?)|повыс(?:ь|ьте|ить|ил[аи]?)|апскейл|upscale|enhance|improve|increase)\s+/iu.test(s)&&(imageCue.test(s)||/(?:разрешени|качество|resolution)/iu.test(s)))return 'upscale';
+ if(/^(?:сдела(?:й|йте|ть|л[аи]?)|make)\s+/iu.test(s)&&imageCue.test(s)&&/(?:ч[её]т[кч]|качественнее|более\s+качествен|выше\s+разрешени|sharper|higher\s+resolution)/iu.test(s))return 'upscale';
+ if(/^(?:анимиру(?:й|йте)|анимирова(?:ть|л[аи]?)|animate)\s+/iu.test(s)&&imageCue.test(s))return 'video';
+ if(/^(?:измени(?:те|ть|л[аи]?)?|отредактиру(?:й|йте)|отредактирова(?:ть|л[аи]?)|передела(?:й|йте|ть|л[аи]?)|обработа(?:й|йте|ть|л[аи]?)|убер(?:и|ите)|убрать|убрал[аи]?|добав(?:ь|ьте|ить|ил[аи]?)|edit|modify|remove|replace|add)\s+/iu.test(s)&&imageCue.test(s))return 'edit';
+ const label=/^(изображение|фото|картинка|image|picture|photo|видео|ролик|video)\s*:\s*\S/iu.exec(s);if(label)return /^(?:видео|ролик|video)$/iu.test(label[1])?'video':'image';
+ const m=creation.exec(s);
+ if(m){
+   if(/^(?:(?:мне|для\s+меня|пожалуйста)\s+)*(?:из|на\s+основе|from)\s+.{1,120}(?:фото|картинк|изображени|picture|image|photo).{0,80}(?:видео|ролик|анимаци|video|animation)/iu.test(m[1]))return 'video';
+   if(/^(?:(?:мне|для\s+меня|пожалуйста|a|an|the|me)\s+)*(?:расшифровк[ау]|транскрипци[юя]|transcription)/iu.test(m[1])&&audioCue.test(m[1]))return 'transcription';
+   if(/^(?:(?:мне|для\s+меня|пожалуйста|a|an|the|me)\s+)*(?:аудио|аудиозапис[ьи]|голосов(?:ое|ую)|озвучк[ау]|реч[ьи]|audio|speech)(?=$|[\s,:.!?])/iu.test(m[1]))return 'speech';
+   const target=targetNoun(m[1]);if(target)return target;
+   if(/^(?:нарису(?:й|йте)|нарисова(?:ть|л[аи]?)|draw)\s+/iu.test(s)&&!blockedLead.test(m[1])&&!/(?:\b(?:html|css|svg|ascii|code)\b|(?:^|\s)код(?:$|[\s,:.!?])|график|диаграмм|формул)/iu.test(m[1]))return 'image';
+   return null;
+ }
+ return null;
+}
+function mediaCompound(prompt){
+ // A second explicit action must remain a real multi-stage task, not disappear
+ // into CLIP's prompt. Ignore "and" linking scene objects.
+ const s=String(prompt||'').replace(/[«“"][^»”"\n]*[»”"]/gu,'');
+ return /(?:затем|потом|после\s+этого|(?:^|[\s,;])then\s+|(?:^|[\s,;])and\s+then\s+)/iu.test(s)||
+ /(?:[.!?;]\s*|(?:^|[,;\s])и\s+|(?:^|[,;\s])and\s+)(?:реши|объясни|проанализируй|напиши|проверь|опиши|расскажи|создай|сгенерируй|сделай|нарисуй|озвучь|прочитай|отредактируй|улучши|увеличь|распознай|расшифруй|solve|explain|analyze|write|verify|describe|generate|create|draw|make|edit|transcribe|read\s+aloud)(?=$|[\s,:.!?])/iu.test(s);
+}
+
+function chartIntent(text){return visualRequest(text)==='chart'||!visualOptOut(text)&&/^(?:(?:пожалуйста|please)\s*,?\s*)?(?:сделай|создай|построй|generate|create|make)\s+(?:интерактивн\w*\s+)?(?:график|диаграмму|chart|plot)(?=$|[\s:,.!?])/iu.test(String(text||'').trim())}
+function autoMediaIntent(value){
+ const text=String(value||'').trim(),direct=explicitMediaIntent(text);if(direct)return direct;
+ // Only a new explicit action may request a local media job; quoted examples and explanatory questions never do.
+ const unquoted=text.replace(/[«“"][^»”"\n]*[»”"]/gu,'');
+ if(!/^(?:(?:пожалуйста|please)\s*,?\s*)?(?:напиши|придумай|реши|проанализируй|создай|сделай|подготовь|write|create|make|solve|analyze)\s+/iu.test(unquoted))return null;
+ const clauses=unquoted.split(/(?:[,;.!?]\s*|\s+)(?:затем|потом|после этого|и затем|and then|then)\s+/iu).slice(1);
+ for(const clause of clauses){const task=explicitMediaIntent(clause);if(task)return task}
+ return null;
+}
+window.StudioChatIntent={explicitMediaIntent,autoMediaIntent,mediaCompound,chartIntent,speechBlocks,speechLiteral:prompt=>speechRequestDetails(prompt)?.literal||''};
+})();
+/* END CHAT INTENT */
 const $ = selector => document.querySelector(selector);
 const workspace = $('#workspace');
 let key = sessionStorage.getItem('localAIKey') || '';
@@ -25,7 +242,7 @@ function restoreNavigationScroll(){
   const generation=renderId;requestAnimationFrame(()=>{if(state.page!==current||generation!==renderId)return;window.scrollTo(0,Number.isFinite(state.scroll)?Math.max(0,state.scroll):0);const log=document.querySelector('.conversation-log');if(log&&Number.isFinite(state.chatScroll))log.scrollTop=Math.max(0,state.chatScroll)});
 }
 window.addEventListener('pagehide',()=>{if(!$('#shell').classList.contains('hidden'))saveNavigation(true)});
-let personaRecording=false,personaBusy=false,personaPulseUntil=0;function syncStudioPersona(){const module=window.StudioPersonas;if(!module)return;if(personaRecording){module.setAction('recording');return}if(personaBusy){module.setAction('working');return}if(Date.now()<personaPulseUntil)return;module.setAction(chatSessions?.some(c=>c.pending)?'thinking':'idle')}function pulseStudioPersona(action){personaPulseUntil=Date.now()+2600;window.StudioPersonas?.setAction(action)}const labels={devices:'Устройства',personas:'Персонажи',online:'Онлайн AI',handoff:'ChatGPT / Codex',guide:'Руководство',home:'Обзор',workflow:'Аналитика',agent:'Агент',files:'Файлы',projects:'Проекты',hooks:'Хуки и веб',chat:'Чат и код',image:'Изображения',upscale:'Улучшение фото',speech:'Озвучка',ocr:'Текст с фото',transcription:'Распознавание речи',video:'Видео',interpolate:'Плавность видео',models:'Модели',jobs:'Задачи'};
+let personaRecording=false,personaBusy=false,personaPulseUntil=0;function syncStudioPersona(){const module=window.StudioPersonas;if(!module)return;if(personaRecording){module.setAction('recording');return}if(personaBusy){module.setAction('working');return}if(Date.now()<personaPulseUntil)return;module.setAction(chatSessions?.some(c=>c.pending)?'thinking':'idle')}function pulseStudioPersona(action){personaPulseUntil=Date.now()+2600;window.StudioPersonas?.setAction(action)}const labels={devices:'Устройства',personas:'Персонажи',online:'Онлайн AI',handoff:'ChatGPT / Codex',guide:'Руководство',home:'Главная',workflow:'Аналитика',agent:'Агент',files:'Файлы',projects:'Проекты',hooks:'Хуки и веб',chat:'Чат и код',image:'Изображения',upscale:'Улучшение фото',speech:'Озвучка',ocr:'Текст с фото',transcription:'Распознавание речи',video:'Видео',interpolate:'Плавность видео',models:'Модели',jobs:'Задачи'};
 const stateLabels={queued:'В очереди',running:'Выполняется',cancelling:'Останавливается',done:'Готово',error:'Ошибка',cancelled:'Отменено'};
 const jobStateLabel=job=>job?.saving?'Сохранение результата…':stateLabels[job?.state]||job?.state||'Недоступно';
 function element(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
@@ -40,6 +257,20 @@ async function api(route,options={}){
   if(!response.ok||data===null){const error=new Error(data?.error||('Сервер ответил: HTTP '+response.status));error.status=response.status;throw error}
   return data;
 }
+// One explicit cloud request, streamed by the local gateway. No automatic retry.
+async function streamOnline(payload,{signal,onUpdate}={}){
+ const clock=AbortSignal.timeout(120000),combined=signal?AbortSignal.any([signal,clock]):clock;let text='',model=String(payload.model||''),reader,result=null,total=0,pending='';
+ const fault=(message,status)=>Object.assign(new Error(message),{status});
+ try{
+  const r=await fetch('/v1/online/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/x-ndjson'},body:JSON.stringify(payload),signal:combined});
+  if(!r.ok||!String(r.headers.get('content-type')).includes('application/x-ndjson')){const data=await r.json().catch(()=>null);if(!r.ok||!data)throw fault(data?.error||('HTTP '+r.status),r.status);return data;}
+  if(!r.body?.getReader)throw fault('Поток ответа недоступен.',502);reader=r.body.getReader();const decoder=new TextDecoder();
+  const line=raw=>{if(!raw.trim())return;let event;try{event=JSON.parse(raw)}catch{throw fault('Некорректный поток ответа Studio.',502)}if(event.type==='delta'&&typeof event.text==='string'){text+=event.text;if(text.length>100000)throw fault('Ответ слишком большой.',502);if(typeof event.model==='string')model=event.model.slice(0,180);onUpdate?.({text,model});}else if(event.type==='done'&&event.result&&typeof event.result.text==='string')result=event.result;else if(event.type==='error')throw fault(String(event.error||'Поток ответа прерван.').slice(0,250),event.status||502);};
+  for(;;){combined.throwIfAborted();const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>2*1024*1024)throw fault('Поток ответа слишком большой.',502);pending+=decoder.decode(value,{stream:true});const lines=pending.split('\n');pending=lines.pop();for(const raw of lines)line(raw);if(result)break;}
+  if(!result){pending+=decoder.decode();if(pending.trim())line(pending);}if(!result)throw fault('Поток ответа прерван до завершения.',502);return result;
+ }catch(error){const cancelled=signal?.aborted===true;if(text.trim())return {text,model,provider:payload.provider,interrupted:cancelled?'cancelled':'error',error:cancelled?'':String(error.message||'Поток прерван.').slice(0,250)};if(cancelled)throw new DOMException('Запрос остановлен','AbortError');throw error;}
+ finally{if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}}
+}
 async function connect(entrance=false){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
   let response;try{response=await api('/models',{signal:controller.signal})}finally{clearTimeout(timer)}
@@ -53,14 +284,32 @@ async function connect(entrance=false){
 }
 $('#login-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button');if(button.disabled)return;button.disabled=true;button.setAttribute('aria-busy','true');$('#login-error').textContent='';key=$('#key').value.trim();try{await connect(true);}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;button.removeAttribute('aria-busy');}});
 let loggingOut=false;
-async function logout(){if(loggingOut)return;if(syncEnabled()&&(!await flushSync())&&!await confirmAction('Выйти без сохранения изменений?','Последние изменения не синхронизированы. Экспортируйте диалоги перед выходом, если они нужны.'))return;loggingOut=true;await window.StudioOnline?.clearSession();window.StudioPersonas?.clearSession();const shell=$('#shell');if(motionAllowed()&&document.visibilityState==='visible'&&shell.animate){try{await shell.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.994)'}],{duration:180,easing:'ease-in',fill:'forwards'}).finished}catch{}}await clearChatRecovery();clearWorkspaceSessions();key='';controlKey='';sessionStorage.removeItem('localAIKey');sessionStorage.removeItem('localAIPCKey');sessionStorage.removeItem('localAIChatHistory.v2');sessionStorage.removeItem('localAIActiveChat');sessionStorage.removeItem('localAIProjectLastId');sessionStorage.removeItem(NAV_KEY);location.reload();}
+async function logout(){if(loggingOut)return;if(syncEnabled()&&(!await flushSync())&&!await confirmAction('Выйти без сохранения изменений?','Последние изменения не синхронизированы. Экспортируйте диалоги перед выходом, если они нужны.'))return;loggingOut=true;for(const c of chatSessions)c.onlineController?.abort();await window.StudioOnline?.clearSession();window.StudioPersonas?.clearSession();const shell=$('#shell');if(motionAllowed()&&document.visibilityState==='visible'&&shell.animate){try{await shell.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.994)'}],{duration:180,easing:'ease-in',fill:'forwards'}).finished}catch{}}await clearChatRecovery();clearWorkspaceSessions();key='';controlKey='';sessionStorage.removeItem('localAIKey');sessionStorage.removeItem('localAIPCKey');sessionStorage.removeItem('localAIChatHistory.v2');sessionStorage.removeItem('localAIActiveChat');sessionStorage.removeItem('localAIProjectLastId');syncResetBase();sessionStorage.removeItem(NAV_KEY);location.reload();}
 $('#logout').addEventListener('click',logout);
 $('#logout-mobile').addEventListener('click',logout);
 
 function getSetting(k,fallback=''){try{return localStorage.getItem(k)||fallback}catch{return fallback}}
 function setSetting(k,v){try{localStorage.setItem(k,v)}catch{}}
-function paintSafety(){const button=$('#safe-mode-button');if(!button)return;const safe=localSafeMode();button.hidden=['online','handoff','personas'].includes(current);button.classList.toggle('hidden',button.hidden);button.dataset.safe=String(safe);button.setAttribute('aria-pressed',String(safe));button.title=safe?'Безопасный режим локальных моделей включён':'Безопасный режим локальных моделей выключен';button.querySelector('span').textContent=safe?'Безопасный режим':'Без фильтра';const fast=document.querySelector('.creative-option input[type=checkbox]');if(fast){fast.disabled=safe;const hint=fast.parentElement.querySelector('small');if(hint)hint.textContent=safe?'В безопасном режиме используется обычная генерация':'Меньше времени на генерацию'}}
-const safetyButton=$('#safe-mode-button');if(safetyButton){safetyButton.onclick=async()=>{if(localSafeMode()){if(!await confirmAction('Выключить безопасный режим?','Локальные модели могут создать нежелательный, откровенный или пугающий контент.'))return;setSetting('localAIContentSafety','off')}else setSetting('localAIContentSafety','on');paintSafety()};paintSafety()}
+function paintSafetyControl(button){
+  if(!button)return;const safe=localSafeMode();
+  button.dataset.safe=String(safe);button.dataset.stateLabel=safe?'Вкл.':'Выкл.';button.setAttribute('aria-pressed',String(safe));
+  button.title=(safe?'Безопасный режим локальных моделей включён':'Безопасный режим локальных моделей выключен')+'. Для следующих локальных запросов; правила онлайн-провайдеров не меняются.';
+  const label=button.querySelector('span');if(label)label.textContent=safe?'Защита: вкл.':'Защита: выкл.';
+}
+function paintSafety(){
+  for(const button of document.querySelectorAll('.composer-safety-direct'))paintSafetyControl(button);
+  const safe=localSafeMode(),fast=document.querySelector('.creative-option input[type=checkbox]');if(fast){fast.disabled=safe;const hint=fast.parentElement.querySelector('small');if(hint)hint.textContent=safe?'В безопасном режиме используется обычная генерация':'Меньше времени на генерацию'}
+}
+let safetyConfirmationPending=false;
+async function toggleLocalSafety(){
+  if(safetyConfirmationPending)return;
+  if(localSafeMode()){
+    safetyConfirmationPending=true;
+    try{if(!await confirmAction('Выключить безопасный режим?','Локальные модели могут создать нежелательный, откровенный или пугающий контент. Правила онлайн-провайдеров не меняются.'))return;setSetting('localAIContentSafety','off')}
+    finally{safetyConfirmationPending=false;paintSafety()}
+  }else{setSetting('localAIContentSafety','on');paintSafety()}
+}
+window.addEventListener('storage',event=>{if(event.key==='localAIContentSafety'||event.key===null)paintSafety()});
 const autoTheme=matchMedia('(prefers-color-scheme: light)');
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const themeOptions={auto:{name:'Система',icon:'monitor'},light:{name:'Светлая',icon:'sun'},dark:{name:'Тёмная',icon:'moon'}};
@@ -215,7 +464,7 @@ function animatePageChange(changed){
 
 const mobileNavToggle=$('#mobile-nav-toggle'),studioNav=$('#nav'),mobileNavQuery=matchMedia('(max-width:760px)');
 function closeMobileNav({focus=false}={}){if(!mobileNavToggle)return;const wasOpen=mobileNavToggle.getAttribute('aria-expanded')==='true';mobileNavToggle.setAttribute('aria-expanded','false');studioNav.classList.remove('mobile-open');if(focus&&wasOpen&&mobileNavQuery.matches)mobileNavToggle.focus({preventScroll:true})}
-function syncMobileNav(){if(!mobileNavToggle)return;mobileNavToggle.querySelector('.mobile-nav-current').textContent=labels[current]||'Разделы';mobileNavToggle.setAttribute('aria-label','Разделы Studio. Текущий: '+(labels[current]||'Обзор'));closeMobileNav()}
+function syncMobileNav(){if(!mobileNavToggle)return;mobileNavToggle.querySelector('.mobile-nav-current').textContent=labels[current]||'Разделы';mobileNavToggle.setAttribute('aria-label','Разделы Studio. Текущий: '+(labels[current]||'Главная'));closeMobileNav()}
 mobileNavToggle?.addEventListener('click',event=>{
  if(!mobileNavQuery.matches)return;if(mobileNavToggle.getAttribute('aria-expanded')==='true'){closeMobileNav({focus:true});return}
  mobileNavToggle.setAttribute('aria-expanded','true');studioNav.classList.add('mobile-open');
@@ -245,7 +494,7 @@ window.visualViewport?.addEventListener('resize',syncChatViewport,{passive:true}
 document.addEventListener('focusin',()=>{clearTimeout(studioViewportBlur);syncChatViewport()});
 document.addEventListener('focusout',()=>{clearTimeout(studioViewportBlur);studioViewportBlur=setTimeout(syncChatViewport,170)});
 function card(title,description){const section=element('section',undefined,'card');section.append(element('h2',title));if(description)section.append(element('p',description));return section;}
-function selectModel(kind){const select=element('select');select.setAttribute('aria-label','Модель');const matching=models.filter(m=>m.kind===kind);for(const m of matching){const opt=element('option',m.label+(m.installed?'':' · загрузка не завершена'));opt.value=m.id;opt.disabled=!m.installed;select.append(opt);}const available=matching.find(m=>m.installed);if(available)select.value=available.id;else select.selectedIndex=-1;return select;}
+function selectModel(kind,{video=false}={}){const select=element('select');select.setAttribute('aria-label','Модель');const matching=models.filter(m=>m.kind===kind&&(!video||m.workflow!=='qwen-image21'));for(const m of matching){const opt=element('option',m.label+(m.installed?'':' · загрузка не завершена'));opt.value=m.id;if(m.workflow==='qwen-image21'&&m.installed&&m.resource?.available===false){opt.textContent+=' · недостаточно ОЗУ';opt.title=m.resource.reason||'';}opt.disabled=!m.installed||(m.workflow==='qwen-image21'&&m.resource?.available===false);select.append(opt);}const available=matching.find(m=>m.installed&&!(m.workflow==='qwen-image21'&&m.resource?.available===false));if(available)select.value=available.id;else select.selectedIndex=-1;return select;}
 function field(name,input){const box=element('label',undefined,'field');box.append(element('span',name),input);return box;}
 function notice(container,text,isError=false){container.textContent=text;container.classList.toggle('error',isError);container.setAttribute('role',isError?'alert':'status');}
 
@@ -334,16 +583,16 @@ function tableSeparator(line){return /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*
 
 function formattedText(value,artifactContext={}){
   let source=String(value);if(artifactContext.chatAnswer){source=normalizeLegacyWorkflow(source);const lines=source.replace(/\r\n/g,'\n').split('\n'),isHeading=x=>/^(?:#{1,6}\s*)?(?:\*\*)?Итог(?:\*\*)?\s*[:.]?$/i.test(x.trim());if(isHeading(lines[0]||'')){let i=1;while(i<lines.length&&!lines[i].trim())i++;if(isHeading(lines[i]||''))source=lines.slice(i).join('\n')}}const output=element('div',undefined,'message-body'),lines=source.replace(/\r\n/g,'\n').split('\n');
-  let i=0;
+  let i=0,chartIndex=0;
   while(i<lines.length){
     const line=lines[i],fence=line.match(/^\s*(\x60{3}|~{3})([\w+#.-]*)\s*$/);
     if(fence){
       const codeLines=[];i++;
       while(i<lines.length&&!lines[i].trim().startsWith(fence[1]))codeLines.push(lines[i++]);
       if(i<lines.length)i++;
-      const code=codeLines.join('\n');
-      if(['studio-chart','studio-cards','studio-diff','studio-checklist'].includes(fence[2].toLowerCase())&&window.StudioCharts){try{const data=JSON.parse(code);output.append(fence[2].toLowerCase()==='studio-chart'?window.StudioCharts.render(data,{saveToProject:artifactContext.projectId?value=>saveArtifactToProject(artifactContext.projectId,'AI-chart-'+crypto.randomUUID()+'.json',new Blob([JSON.stringify(value,null,2)])):null}):fence[2].toLowerCase()==='studio-diff'?window.StudioCharts.diff(data):fence[2].toLowerCase()==='studio-checklist'?window.StudioCharts.checklist(data):window.StudioCharts.cards(data));continue;}catch(e){output.append(element('p','Инструмент не смог прочитать ответ модели: '+e.message,'notice'));}}
-      if(fence[2].toLowerCase()==='studio-trace'){try{output.append(renderWorkflowTrace(JSON.parse(code)));continue}catch{output.append(element('p','Подробности выполнения недоступны','notice'));continue}}if(fence[2].toLowerCase()==='studio-media'){try{const data=JSON.parse(code);if(!data||typeof data.file!=='string'||!/^[a-f0-9-]{36}\.(png|wav|mp4|txt)$/i.test(data.file))throw Error('Недопустимый файл');const box=element('div',undefined,'result studio-media-card');const load=element('button','Показать и скачать результат','ghost');load.onclick=()=>{load.disabled=true;void renderChatArtifact({file:data.file,projectId:artifactContext.projectId},box).catch(e=>{box.replaceChildren(element('p',e.message,'error'))})};box.append(load);output.append(box);if(/\.png$/i.test(data.file)&&'IntersectionObserver' in window){const obs=new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting&&box.isConnected){obs.disconnect();load.click()}else if(!box.isConnected)obs.disconnect()}},{rootMargin:'100px'});obs.observe(box);}continue;}catch(e){output.append(element('p','Файл результата недоступен','notice'));}}
+      const code=codeLines.join('\n'),chartArtifactIndex=fence[2].toLowerCase()==='studio-chart'?chartIndex++:-1;
+      if(['studio-chart','studio-cards','studio-diff','studio-checklist'].includes(fence[2].toLowerCase())&&window.StudioCharts){try{const data=JSON.parse(code);output.append(fence[2].toLowerCase()==='studio-chart'?window.StudioCharts.render(data,{onChange:spec=>artifactContext.onChartChange?.(chartArtifactIndex,spec),saveToProject:artifactContext.projectId?value=>saveArtifactToProject(artifactContext.projectId,'AI-chart-'+crypto.randomUUID()+'.json',new Blob([JSON.stringify(value,null,2)])):null}):fence[2].toLowerCase()==='studio-diff'?window.StudioCharts.diff(data):fence[2].toLowerCase()==='studio-checklist'?window.StudioCharts.checklist(data):window.StudioCharts.cards(data));continue;}catch(e){output.append(element('p','Инструмент не смог прочитать ответ модели: '+e.message,'notice'));}}
+      if(fence[2].toLowerCase()==='studio-trace'){try{output.append(renderWorkflowTrace(JSON.parse(code)));continue}catch{output.append(element('p','Подробности выполнения недоступны','notice'));continue}}if(fence[2].toLowerCase()==='studio-media'){try{const data=JSON.parse(code);if(!data||typeof data.file!=='string'||!/^[a-f0-9-]{36}\.(png|wav|mp4|txt)$/i.test(data.file))throw Error('Недопустимый файл');output.append(chatMediaCard(data.file,artifactContext.projectId));continue;}catch(e){output.append(element('p','Файл результата недоступен','notice'));}}
       const box=element('div',undefined,'code-block'),bar=element('div',undefined,'code-toolbar'),pre=element('pre');
       bar.append(element('span',fence[2]||'Код'),copyButton(code));const content=element('code');content.append(highlightCode(code,fence[2]));pre.append(content);box.append(bar,pre);output.append(box);continue;
     }
@@ -365,9 +614,9 @@ function formattedText(value,artifactContext={}){
     if(heading){const h=element('h'+(heading[1].length+2));inlineText(h,heading[2]);output.append(h);i++;continue}
     const listMatch=line.match(/^\s*([-*+]|\d+\.)\s+(.+)$/);
     if(listMatch){
-      const ordered=/\d/.test(listMatch[1]),list=element(ordered?'ol':'ul');
+      const ordered=/\d/.test(listMatch[1]),list=element(ordered?'ol':'ul');if(ordered)list.start=Math.max(1,Math.min(2147483647,Number.parseInt(listMatch[1],10)||1));let next=ordered?list.start:0;
       while(i<lines.length){const match=lines[i].match(/^\s*([-*+]|\d+\.)\s+(.+)$/);if(!match||/\d/.test(match[1])!==ordered)break;
-        const li=element('li');inlineText(li,match[2]);list.append(li);i++;}
+        const li=element('li');if(ordered){const n=Math.max(1,Math.min(2147483647,Number.parseInt(match[1],10)||1));if(n!==1&&n!==next)li.value=n;next=(li.value||next)+1}inlineText(li,match[2]);list.append(li);i++;}
       output.append(list);continue;
     }
     if(/^\s*>\s?/.test(line)){const quote=element('blockquote');inlineText(quote,line.replace(/^\s*>\s?/,''));output.append(quote);i++;continue}
@@ -449,6 +698,7 @@ function closeJobs(){
 }
 
 const iconPaths={
+  refresh:'M20 7v5h-5 M20 12a8 8 0 1 1-2.4-5.7',plus:'M12 5v14M5 12h14',pin:'M8 3h8l-1 6 4 4v2H5v-2l4-4zM12 15v6',chevron:'M6 9l6 6 6-6',
  devices:'M2 4h13v10H2z M5 18h7 M8 14v4 M17 8h5v13h-5z M19 18h1',
   online:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18M12 3c-3 3-3 15 0 18M12 3c3 3 3 15 0 18',handoff:'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4',
  guide:'M3 4h7c1.1 0 2 .9 2 2v14c-1-2-3-3-5-3H3z M12 6c1-2 3-2 5-2h4v13h-4c-2 0-4 1-5 3',charts:'M3 19h18 M5 16v-6 M10 16V4 M15 16v-9 M20 16v-4',workflow:'M4 5h16v14H4z M7 15l4-4 3 2 3-5 M14 8h3v3',agent:'M12 3l2.2 5.2 5.8.8-4 4 1 5.9-5-2.8-5 2.8 1-5.9-4-4 5.8-.8z M20 3v4 M18 5h4',projects:'M3 6h7l2 2h9v12H3z M9 12v5 M15 12v5 M7 12h10',hooks:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z M2 12h20 M12 2a16 16 0 0 1 0 20 M12 2a16 16 0 0 0 0 20',home:'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',chat:'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4v-4H3V6a1 1 0 0 1 1-1Z M7 10h10 M7 13h7',
@@ -538,9 +788,37 @@ function attachHeroSheen(hero){
   return {dispose(){disposed=true;if(pending)cancelAnimationFrame(pending);pending=0;observer.disconnect();document.removeEventListener('visibilitychange',visibility);for(const [name,callback] of listeners)hero.removeEventListener(name,callback);},snapshot(){return {pending:Boolean(pending),visible,disposed,x,y}}}
 }
 
-let heroGlobe=null,studioRenderingBusy=false;
+let heroGlobe=null,studioRenderingBusy=false,worldEndScenePlayed=false;
 function disposeHeroGlobe(){if(heroGlobe){heroGlobe.dispose();heroGlobe=null}if(heroSheen){heroSheen.dispose();heroSheen=null}}
 const GOLDEN_ANGLE=Math.PI*(3-Math.sqrt(5));
+// Stable, softly saturated colors; each particle keeps its tint while rotating.
+const PLANET_SEASONS={"winter":{"dark":[[235,244,252],[207,229,243],[181,210,234],[158,183,224],[177,190,224],[137,201,214],[200,214,235],[211,186,206]],"light":[[103,137,164],[126,160,185],[78,123,163],[83,107,159],[115,117,164],[59,142,156],[107,126,160],[153,116,148]]},"spring":{"dark":[[177,216,168],[130,190,156],[211,235,174],[242,184,202],[221,163,187],[181,208,222],[235,211,159],[185,193,234]],"light":[[77,132,74],[47,128,94],[111,139,46],[169,83,120],[161,78,112],[60,125,154],[155,118,44],[107,105,170]]},"summer":{"dark":[[117,207,218],[138,184,229],[108,190,179],[179,221,190],[241,218,150],[247,177,131],[159,202,239],[230,191,155]],"light":[[29,127,153],[53,106,168],[32,129,116],[75,139,101],[160,123,31],[181,103,51],[70,124,170],[174,113,62]]},"autumn":{"dark":[[243,172,109],[232,194,120],[211,127,111],[224,147,145],[189,141,178],[213,171,130],[188,195,139],[241,207,166]],"light":[[175,91,39],[160,111,28],[165,67,54],[168,73,89],[128,72,128],[149,102,61],[111,127,65],[155,108,56]]},"newyear":{"dark":[[255,110,123],[255,211,103],[123,225,155],[91,205,241],[159,161,255],[236,139,222],[255,173,102],[241,249,255]],"light":[[194,47,69],[181,123,17],[32,139,76],[13,128,167],[87,77,202],[174,59,155],[188,95,32],[86,123,162]]},"roses":{"dark":[[250,168,190],[242,117,153],[225,87,130],[255,207,218],[188,220,167],[121,192,142],[237,205,157],[213,175,225]],"light":[[173,70,105],[195,44,94],[159,35,75],[179,94,124],[85,132,67],[36,125,82],[162,122,44],[145,92,160]]},"hearts":{"dark":[[255,151,188],[247,107,152],[219,130,195],[254,202,214],[230,167,220],[187,179,239],[255,193,163],[245,230,208]],"light":[[183,59,112],[196,41,97],[157,68,151],[176,86,112],[167,75,152],[111,94,179],[181,105,80],[149,103,69]]},"fireworks-feb":{"dark":[[240,217,160],[246,178,109],[126,191,242],[181,214,246],[230,130,135],[182,192,234],[158,220,200],[242,239,220]],"light":[[157,114,37],[180,95,37],[43,107,168],[67,124,166],[170,62,74],[95,102,162],[44,130,108],[147,127,68]]},"fireworks-may":{"dark":[[255,205,112],[249,154,105],[243,119,126],[177,225,160],[128,198,238],[222,163,239],[253,228,177],[239,240,245]],"light":[[175,120,31],[188,82,39],[186,44,68],[62,139,68],[48,116,173],[142,66,163],[164,132,55],[92,120,148]]},"spring-start":{"dark":[[204,229,169],[156,216,157],[250,219,131],[245,183,135],[186,221,226],[225,190,237],[240,179,200],[236,245,221]],"light":[[105,144,57],[61,134,79],[164,123,32],[175,99,49],[51,132,141],[143,91,163],[164,77,115],[119,139,91]]},"world-end":{"dark":[[248,133,104],[240,181,120],[238,211,167],[213,154,141],[175,177,211],[136,176,213],[147,201,203],[213,207,188]],"light":[[185,73,42],[166,101,40],[157,118,58],[162,76,73],[107,89,149],[58,102,151],[57,133,139],[134,117,77]]}};
+const PLANET_BASE={"dark":[[216,158,137],[238,184,155],[238,207,158],[212,161,183],[182,169,217],[148,185,218],[123,191,192],[166,196,172]],"light":[[151,82,65],[174,100,65],[159,115,40],[150,76,113],[115,91,158],[66,109,157],[38,119,126],[78,119,83]]};
+const PLANET_TONES=8;
+const planetBlend=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+function blendedPlanetPalette(theme,light){const key=light?'light':'dark',amount=theme==='newyear'?.47:['winter','spring','summer','autumn'].includes(theme)?.28:.37;return PLANET_BASE[key].map((rgb,i)=>planetBlend(rgb,PLANET_SEASONS[theme][key][i],amount))}
+const PLANET_NAMES={winter:'ЗИМНЯЯ ВСЕЛЕННАЯ',spring:'ВЕСЕННЯЯ ВСЕЛЕННАЯ',summer:'ЛЕТНЯЯ ВСЕЛЕННАЯ',autumn:'ОСЕННЯЯ ВСЕЛЕННАЯ',newyear:'НОВОГОДНЯЯ ВСЕЛЕННАЯ',roses:'ЦВЕТУЩАЯ ВСЕЛЕННАЯ',hearts:'ВСЕЛЕННАЯ С ТЕПЛОМ','fireworks-feb':'ПРАЗДНИЧНАЯ ВСЕЛЕННАЯ','fireworks-may':'ПРАЗДНИЧНАЯ ВСЕЛЕННАЯ','spring-start':'ПРОБУЖДЕНИЕ ВЕСНЫ','world-end':'КОСМИЧЕСКОЕ ВОЗРОЖДЕНИЕ'};
+function planetCalendar(date=new Date()){
+  const month=date.getMonth()+1,day=date.getDate(),season=month===12||month<=2?'winter':month<=5?'spring':month<=8?'summer':'autumn';
+  const event=month===1&&day<=9?'newyear':month===2&&day===3||month===6&&day===19?'hearts':month===2&&day===23?'fireworks-feb':month===3&&day===1?'spring-start':month===3&&day===8?'roses':month===5&&day===9?'fireworks-may':month===12&&day===21?'world-end':'';
+  return {season,event,theme:event||season,globalFireworks:month===1&&day===1,worldEnd:month===12&&day===21};
+}
+// Keep the familiar warm-to-cool diagonal, softly dithered across the middle.
+function planetParticleTone(seed,x,y){
+  const band=.5+(x*.74-y*.27)*.59+(seed-.5)*.31;
+  return Math.max(0,Math.min(PLANET_TONES-1,Math.floor(band*PLANET_TONES)));
+}
+function seasonalRGB(rgb,alpha){return 'rgba('+rgb.join(',')+','+alpha+')'}
+function heartPath(ctx,x,y,r){
+  ctx.beginPath();ctx.moveTo(x,y+r*.78);ctx.bezierCurveTo(x-r*1.45,y-r*.2,x-r*.82,y-r*1.1,x,y-r*.45);ctx.bezierCurveTo(x+r*.82,y-r*1.1,x+r*1.45,y-r*.2,x,y+r*.78);ctx.closePath();
+}
+function rosePath(ctx,x,y,r,petal,center,leaf,angle=0){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  ctx.fillStyle=leaf;ctx.beginPath();ctx.ellipse(-r*.68,r*.48,r*.82,r*.34,.6,0,Math.PI*2);ctx.ellipse(r*.68,r*.48,r*.82,r*.34,-.6,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=petal;
+  for(let j=0;j<5;j++){const a=j*Math.PI*2/5;ctx.beginPath();ctx.ellipse(Math.cos(a)*r*.48,Math.sin(a)*r*.48,r*.62,r*.43,a,0,Math.PI*2);ctx.fill()}
+  ctx.fillStyle=center;ctx.beginPath();ctx.arc(0,0,r*.46,0,Math.PI*2);ctx.fill();ctx.restore();
+}
 function fibonacciPoints(count){
   const points=new Float32Array(count*4);
   for(let i=0;i<count;i++){
@@ -550,36 +828,53 @@ function fibonacciPoints(count){
   }
   return points;
 }
+let staticCoreSerial=0;
 function staticGlobeFallback(){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  svg.setAttribute('viewBox','0 0 360 300');svg.setAttribute('aria-hidden','true');svg.classList.add('planet-static');
+  svg.setAttribute('viewBox','0 0 360 300');svg.setAttribute('aria-hidden','true');svg.classList.add('planet-static');const theme=planetCalendar().theme;svg.dataset.season=theme;
+  const ns=svg.namespaceURI,defs=document.createElementNS(ns,'defs'),gradient=document.createElementNS(ns,'radialGradient'),id='planet-core-'+(++staticCoreSerial);
+  gradient.id=id;for(const [offset,alpha] of [['0%',.23],['55%',.10],['100%',0]]){const stop=document.createElementNS(ns,'stop');stop.setAttribute('offset',offset);stop.setAttribute('stop-color','#e9a05f');stop.setAttribute('stop-opacity',String(alpha));gradient.append(stop)}defs.append(gradient);svg.append(defs);
+  const core=document.createElementNS(ns,'g');core.setAttribute('class','planet-static-core');
+  const halo=document.createElementNS(ns,'circle');halo.setAttribute('cx','180');halo.setAttribute('cy','150');halo.setAttribute('r','67');halo.setAttribute('fill','url(#'+id+')');core.append(halo);
+  const cp=fibonacciPoints(156);
+  for(let i=0;i<cp.length;i+=4){const x=cp[i],y=cp[i+1],z=cp[i+2],d=(z+1)*.5,f=3.4/(3.4-z),dot=document.createElementNS(ns,'circle');
+    const accent=theme!=='winter'&&theme!=='spring'&&theme!=='summer'&&theme!=='autumn'&&i%28===0;
+    dot.setAttribute('class',accent?'planet-core-accent':'planet-core-dot');if(accent)dot.setAttribute('fill','rgb('+PLANET_SEASONS[theme][document.documentElement.classList.contains('light')?'light':'dark'][(i/4)%8].join(',')+')');dot.setAttribute('cx',(180+x*38*f).toFixed(2));dot.setAttribute('cy',(150+y*38*f).toFixed(2));dot.setAttribute('r',(.54+d*.60).toFixed(2));dot.setAttribute('opacity',(.14+d*.78).toFixed(2));core.append(dot)}
+  svg.append(core);
+  const sky=document.createElementNS(ns,'g');sky.setAttribute('class','planet-static-sky');
+  for(const [x,y,r,c,count] of [[42,45,13,'#e9a05f',76],[310,84,9,'#91aebb',42],[70,237,10,'#c6a37b',42]]){
+    const source=fibonacciPoints(count),body=document.createElementNS(ns,'g');body.setAttribute('class','planet-static-small-body');
+    for(let i=0;i<source.length;i+=4){const d=(source[i+2]+1)*.5,dot=document.createElementNS(ns,'circle');dot.setAttribute('cx',(x+source[i]*r).toFixed(2));dot.setAttribute('cy',(y+source[i+1]*r).toFixed(2));dot.setAttribute('r',(.35+.42*d).toFixed(2));dot.setAttribute('fill',c);dot.setAttribute('opacity',(.18+.69*d).toFixed(2));body.append(dot)}
+    sky.append(body)
+  }svg.insertBefore(sky,core);
+
   const points=fibonacciPoints(470),projected=[],yaw=.62,pitch=.24;
   for(let i=0;i<points.length;i+=4){
     const x=points[i],y=points[i+1],z=points[i+2],x1=x*Math.cos(yaw)+z*Math.sin(yaw),z1=-x*Math.sin(yaw)+z*Math.cos(yaw),y1=y*Math.cos(pitch)-z1*Math.sin(pitch),depth=y*Math.sin(pitch)+z1*Math.cos(pitch),f=3.5/(3.5-depth);
-    projected.push({x:180+x1*119*f,y:150+y1*119*f,z:depth});
+    projected.push({x:180+x1*119*f,y:150+y1*119*f,z:depth,h:planetParticleTone(points[i+3],x1,y1)});
   }
   projected.sort((a,b)=>a.z-b.z);
-  for(const p of projected){const dot=document.createElementNS('http://www.w3.org/2000/svg','circle'),d=(p.z+1)/2;dot.setAttribute('cx',p.x.toFixed(2));dot.setAttribute('cy',p.y.toFixed(2));dot.setAttribute('r',(.68+d*.99).toFixed(2));dot.setAttribute('opacity',(.17+d*.72).toFixed(2));dot.setAttribute('class',p.x<160?'planet-violet':p.x>205?'planet-mint':'planet-blue');svg.append(dot)}
+  for(const p of projected){const dot=document.createElementNS('http://www.w3.org/2000/svg','circle'),d=(p.z+1)/2;dot.setAttribute('cx',p.x.toFixed(2));dot.setAttribute('cy',p.y.toFixed(2));dot.setAttribute('r',(.68+d*.99).toFixed(2));dot.setAttribute('opacity',(.17+d*.72).toFixed(2));dot.setAttribute('class','planet-tone-'+p.h);svg.append(dot)}
   return svg;
 }
 function makeParticleGlobe(host,canvas,readout){
   const ctx=canvas.getContext('2d',{alpha:true});
-  if(!ctx){canvas.classList.add('hidden');host.append(staticGlobeFallback());readout.textContent='Статическая сфера';return {dispose(){},snapshot(){return {running:false,points:470,frames:0,static:true}}}}
+  if(!ctx){canvas.classList.add('hidden');host.append(staticGlobeFallback());readout.textContent='Статическая сфера';host.dataset.season=planetCalendar().theme;return {dispose(){},snapshot(){return {running:false,points:470,frames:0,static:true,theme:planetCalendar().theme}}}}
   const pi2=Math.PI*2,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),smooth=t=>t*t*(3-2*t);
-  let points=fibonacciPoints(1320),width=0,height=0,dpr=1,radius=1,cx=0,cy=0,raf=0,disposed=false,visible=false,lastTime=0;
+  let points=fibonacciPoints(1320),corePoints=fibonacciPoints(210),coreRadius=0,coreScale=1,coreMotifs=0,coreCenterX=0,coreCenterY=0,solarBurstStart=null,solarBlastSent=false,celestialState={sun:null,planets:[],phase:'idle',fragments:0},solarGravity={x:0,y:0,amount:0,idle:0,sunX:0,sunY:0},baseRadius=1,width=0,height=0,dpr=1,radius=1,cx=0,cy=0,raf=0,disposed=false,visible=false,lastTime=0;
   let frames=0,elapsed=0,yaw=.58,pitch=.19,targetYaw=.58,targetPitch=.19,spinYaw=0,spinPitch=0,press=0,pressTarget=0,hover=0,hoverTarget=0,px=0,py=0,tx=0,ty=0;
-  let orbitTurn=0,orbitTurnTarget=0,orbitPitch=0;
-  let pulseAge=3,pulseX=0,pulseY=0,paletteLight=null,colors=[],glowColors=[],activePointer=null,gesture=null,hoverKey='',effect=null,squeeze=0;
+  let orbitTurn=0,orbitTurnTarget=0,orbitPitch=0,solarFocused=false,lastPlanetTap=-Infinity,mainOrbitPhase=0,sunTurn=0,sunPress=0,sunPressTarget=0;
+  let pulseAge=3,pulseX=0,pulseY=0,paletteLight=null,paletteTheme='',scene=planetCalendar(),particlePalette=[],effectPalette=[],paletteTransition=null,colors=[],glowColors=[],activePointer=null,gesture=null,hoverKey='',effect=null,squeeze=0;
   const effects=new Map(),shockwaves=[],labelStates=new Map();
   let labelClock=0,labelLayoutKey='',effectSerial=0;
-  let drawAverage=0,lastDrawStamp=0,sampleCount=0,intervalCount=0,lastReadout='';
+  let drawAverage=0,lastDrawStamp=0,sampleCount=0,intervalCount=0,lastReadout='',lastSceneSave=0;
   const drawSamples=new Float32Array(120),intervalSamples=new Float32Array(120);
-  const buckets=Array.from({length:24},()=>[]),glows=Array.from({length:3},()=>[]);
+  const buckets=Array.from({length:8*PLANET_TONES},()=>[]),glows=Array.from({length:PLANET_TONES},()=>[]),coreBuckets=Array.from({length:6},()=>[]),coreAccentBuckets=Array.from({length:8},()=>[]),miniCorePoints=fibonacciPoints(18),sunPoints=fibonacciPoints(92),largeSunPoints=fibonacciPoints(720),solarLayers=[fibonacciPoints(310),fibonacciPoints(156),fibonacciPoints(72)],smallWorldPoints=fibonacciPoints(46),skyBuckets=Array.from({length:6},()=>[]);
   const rings=[
     {angle:-.39,ratio:.55,span:1.75,phase:.35,tone:0,labels:[['Текст',3.24],['Код',.12]]},
     {angle:.61,ratio:.65,span:1.62,phase:2.1,tone:2,labels:[['Визуал',2.2],['Голос',5.38]]},
     {angle:-1.16,ratio:.62,span:1.52,phase:3.43,tone:1,labels:[['Файлы',4.38]]},
-    {angle:.10,ratio:.94,span:1.87,phase:4.7,tone:0,labels:[['Аналитика',1.45]]}
+    {angle:.10,ratio:.94,span:1.87,phase:4.7,tone:0,labels:[['Агенты',1.45]]}
   ];
   const satelliteDefs=[
     {orbit:0,phase:4.02,speed:.21,scale:.19,tone:0,seed:1.48,name:'Янтарь'},
@@ -587,6 +882,48 @@ function makeParticleGlobe(host,canvas,readout){
     {orbit:2,phase:2.17,speed:.17,scale:.17,tone:1,seed:3.87,name:'Метеорит'},
     {orbit:3,phase:5.72,speed:-.115,scale:.125,tone:2,seed:4.62,name:'Осколок'}
   ];
+  // Each distant solar world has its own fixed scale and inclined orbit,
+  // selected once per scene. Sun focus changes the star, never these worlds.
+  const solarWorlds=[
+    {size:4.6,span:1.72,ratio:.78,tilt:-.48,bearing:.57,speed:.038},
+    {size:6.3,span:1.99,ratio:.69,tilt:.48,bearing:2.66,speed:-.027},
+    {size:8.0,span:2.22,ratio:.84,tilt:1.09,bearing:4.71,speed:.020}
+  ].map(w=>{
+    const tilt=w.tilt+(Math.random()-.5)*.24,ratio=w.ratio+(Math.random()-.5)*.08,bearing=w.bearing+(Math.random()-.5)*.30;
+    return {...w,size:w.size+Math.random()*.45,tilt,ratio,phase:Math.atan2(Math.sin(bearing-tilt)/ratio,Math.cos(bearing-tilt)),span:w.span+Math.random()*.13};
+  });
+  const sceneStorageKey='studioGlobeSceneV1';
+  function savedScene(){
+    try{
+      const raw=JSON.parse(getSetting(sceneStorageKey,'null'));
+      return raw?.version===1&&typeof raw.solarFocused==='boolean'?raw:null;
+    }catch{return null}
+  }
+  const storedScene=savedScene(),finite=(v,fallback,min=-1e7,max=1e7)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback;
+  if(storedScene){
+    solarFocused=storedScene.solarFocused;
+    elapsed=finite(storedScene.elapsed,0,0,1e8);mainOrbitPhase=finite(storedScene.mainOrbitPhase,0,0,pi2);
+    yaw=targetYaw=finite(storedScene.yaw,.58,-Math.PI,Math.PI);
+    pitch=targetPitch=finite(storedScene.pitch,.19,-1.48,1.48);
+    orbitTurn=orbitTurnTarget=finite(storedScene.orbitTurn,0);
+    orbitPitch=finite(storedScene.orbitPitch,0,-3.2,3.2);sunTurn=finite(storedScene.sunTurn,0);
+    if(Array.isArray(storedScene.worlds)&&storedScene.worlds.length===solarWorlds.length){
+      storedScene.worlds.forEach((w,i)=>{
+        if(!w||typeof w!=='object')return;
+        const def=solarWorlds[i];
+        def.size=finite(w.size,def.size,4,12);def.span=finite(w.span,def.span,1,3);def.ratio=finite(w.ratio,def.ratio,.4,.99);
+        def.tilt=finite(w.tilt,def.tilt,-Math.PI,Math.PI);def.phase=finite(w.phase,def.phase,-Math.PI,Math.PI);def.speed=finite(w.speed,def.speed,-.2,.2);
+      });
+    }
+  }
+  function persistScene(){
+    if(disposed)return;
+    // Only display preferences and kinematic coordinates: no user data, chat,
+    // authentication material, date/theme overrides or temporary effects.
+    setSetting(sceneStorageKey,JSON.stringify({version:1,solarFocused,elapsed,mainOrbitPhase,yaw,pitch,orbitTurn,orbitPitch,sunTurn,
+      worlds:solarWorlds.map(({size,span,ratio,tilt,phase,speed})=>({size,span,ratio,tilt,phase,speed})),
+      satellites:satelliteDefs.map(({turnYaw,turnPitch})=>({turnYaw,turnPitch}))}));
+  }
   const satHits=[],noteHits=[];
   const phi=(1+Math.sqrt(5))/2;
   const ico=[[-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],[0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],[phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]];
@@ -597,48 +934,67 @@ function makeParticleGlobe(host,canvas,readout){
       return [x*r*(1.17+.12*Math.sin(seed)),y*r*(.91+.14*Math.cos(seed)),z*r];
     });
   }
-  satelliteDefs.forEach(s=>{s.mesh=getMesh(s.seed);s.turnYaw=0;s.turnPitch=0;s.targetYaw=0;s.targetPitch=0});
+  satelliteDefs.forEach((s,i)=>{
+    const saved=Array.isArray(storedScene?.satellites)?storedScene.satellites[i]:null;
+    s.mesh=getMesh(s.seed);s.turnYaw=s.targetYaw=finite(saved?.turnYaw,0);s.turnPitch=s.targetPitch=finite(saved?.turnPitch,0);
+  });
   let palette=[];
   function colorPalette(){
-    const light=document.documentElement.classList.contains('light');
-    if(light===paletteLight)return;paletteLight=light;
-    palette=light?[[144,92,72],[185,117,78],[73,115,91]]:[[216,170,145],[238,194,158],[166,196,172]];
-    colors=Array.from({length:8},(_,d)=>palette.map(rgb=>'rgba('+rgb.join(',')+','+Math.min(.98,light?.17+d*.108:.13+d*.122).toFixed(3)+')'));
-    glowColors=palette.map(rgb=>'rgba('+rgb.join(',')+','+(light?.11:.14)+')');
+    const light=document.documentElement.classList.contains('light'),changed=light!==paletteLight||scene.theme!==paletteTheme;
+    if(changed){
+      const target=blendedPlanetPalette(scene.theme,light),old=particlePalette;
+      const canBlend=paletteLight===light&&old.length===PLANET_TONES&&motionAllowed()&&host.isConnected;
+      paletteTransition=canBlend?{from:old.map(v=>v.slice()),to:target,start:performance.now()}:null;
+      particlePalette=canBlend?old:target;
+      paletteLight=light;paletteTheme=scene.theme;host.dataset.season=scene.season;host.dataset.event=scene.event;host.dataset.planetTheme=scene.theme;
+      const kicker=readout.parentElement?.querySelector('.planet-kicker');if(kicker)kicker.textContent=PLANET_NAMES[scene.theme];
+      effectPalette=PLANET_SEASONS[scene.theme][light?'light':'dark'];
+    }
+    if(paletteTransition){
+      const t=motionAllowed()?Math.min(1,(performance.now()-paletteTransition.start)/1600):1,eased=t*t*(3-2*t);
+      particlePalette=paletteTransition.from.map((v,i)=>planetBlend(v,paletteTransition.to[i],eased));if(t>=1)paletteTransition=null;
+    }else if(!changed)return;
+    palette=[particlePalette[0],particlePalette[2],particlePalette[7]];
+    colors=Array.from({length:8},(_,d)=>particlePalette.map(rgb=>'rgba('+rgb.join(',')+','+Math.min(.98,light?.17+d*.108:.13+d*.122).toFixed(3)+')'));
+    glowColors=particlePalette.map(rgb=>'rgba('+rgb.join(',')+','+(light?.11:.14)+')');
   }
   const tone=(index,alpha)=>'rgba('+palette[index].join(',')+','+alpha+')';
   function syncReadout(){
-    const message=effect?({burst:'Разлёт · сборка',crush:'Сжатие · восстановление',orbit:'Орбитальный импульс',rock:'Спутник · осколки'}[effect.kind]):points.length/4===0?'':(points.length/4).toLocaleString('ru-RU')+' частиц · '+(width>=390?'4':'3')+' спутника';
+    const message=effect?({burst:'Разлёт · сборка',crush:'Сжатие · восстановление',orbit:'Орбитальный импульс',rock:'Спутник · осколки',gravity:solarFocused?'Переход к солнцу':'Возвращение к планете','sun-burst':'Солнечная вспышка · сборка','sun-crush':'Солнечное сжатие · восстановление'}[effect.kind]):solarFocused?'Солнечная система · дважды по планете':points.length/4===0?'':(points.length/4).toLocaleString('ru-RU')+' частиц · '+(width>=390?'4':'3')+' спутника';
     if(message!==lastReadout){readout.textContent=message;lastReadout=message}
   }
+  function sceneShift(){return innerWidth>1150?clamp((width-420)*.17,0,112):0}
   function size(){
     const r=host.getBoundingClientRect();
     if(r.width<2||r.height<2)return false;
     const w=Math.round(r.width),h=Math.round(r.height),ratio=Math.min(window.devicePixelRatio||1,innerWidth<=760?1.5:1.75);
     if(w===width&&h===height&&ratio===dpr)return false;
     width=w;height=h;dpr=ratio;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);
-    cx=w/2;cy=h/2;radius=Math.min(w*.265,h*.315);labelLayoutKey='';labelClock=elapsed;
+    cx=w/2+sceneShift();cy=h/2;baseRadius=radius=Math.min(w*.265,h*.315);labelLayoutKey='';labelClock=elapsed;
     const count=innerWidth<=480?680:innerWidth<=760?900:1320;
     if(points.length/4!==count)points=fibonacciPoints(count);
+    const countCore=innerWidth<=480?132:innerWidth<=760?168:210;if(corePoints.length/4!==countCore)corePoints=fibonacciPoints(countCore);
     syncReadout();return true;
   }
   function allowed(){
     return !disposed&&host.isConnected&&current==='home'&&visible&&width>1&&height>1&&document.visibilityState==='visible'&&motionAllowed();
   }
-  function orbitGeometry(ring){
+  function orbitGeometry(ring,rest=false){
     // A bounded, shared orbital camera follows deliberate sphere rotation. The
     // orbit phase is shared by its rocks, moving highlights and upright labels.
     const tilt=.37*Math.sin(orbitTurn)+.12*Math.sin(orbitPitch);
     const angle=ring.angle+tilt,cos=Math.cos(angle),sin=Math.sin(angle);
-    const rx=Math.min(radius*ring.span,width*.455,height*.47/Math.max(.5,Math.abs(sin)));
+    const rx=Math.min(radius*ring.span*(1+.30*solarGravity.amount),width*.455,height*.47/Math.max(.5,Math.abs(sin)));
     const ry=Math.min(rx*clamp(ring.ratio+.14*Math.sin(orbitPitch)*Math.cos(ring.angle),.36,.98),height*.438);
-    const fit=Math.min(1,width*.462/Math.hypot(rx*cos,ry*sin),height*.455/Math.hypot(rx*sin,ry*cos));
-    return {rx:rx*fit,ry:ry*fit,angle,cos,sin,phase:.42*Math.sin(orbitTurn)+.13*Math.sin(orbitPitch)};
+    const fit=Math.min(1,Math.max(1,Math.min(cx,width-cx)-width*.038)/Math.hypot(rx*cos,ry*sin),Math.max(1,Math.min(cy,height-cy)-height*.045)/Math.hypot(rx*sin,ry*cos));
+    const crush=effects.get('crush'),origin=effectOrigin(crush),pull=rest?0:.44*Math.min(1,effectEnvelope(crush));
+    const targetX=cx+origin.x*radius*.82,targetY=cy+origin.y*radius*.82;
+    return {rx:rx*fit*(1-pull),ry:ry*fit*(1-pull),baseRx:rx*fit,baseRy:ry*fit,cx:cx+(targetX-cx)*pull,cy:cy+(targetY-cy)*pull,pull,targetX,targetY,angle,cos,sin,phase:.42*Math.sin(orbitTurn)+.13*Math.sin(orbitPitch)};
   }
   function orbitPoint(g,a){
     a+=g.phase;
     const x=Math.cos(a)*g.rx,y=Math.sin(a)*g.ry;
-    return {x:cx+x*g.cos-y*g.sin,y:cy+x*g.sin+y*g.cos,depth:Math.sin(a)};
+    return {x:g.cx+x*g.cos-y*g.sin,y:g.cy+x*g.sin+y*g.cos,depth:Math.sin(a)};
   }
   function orbitStroke(front){
     ctx.save();ctx.lineWidth=.8;
@@ -648,7 +1004,7 @@ function makeParticleGlobe(host,canvas,readout){
       ctx.strokeStyle=tone(ring.tone,highlight?(front?.55:.31):(front?.25:.12));
       ctx.lineWidth=highlight?1.35:.75;
       if(i===3)ctx.setLineDash([2,5]);else ctx.setLineDash([]);
-      ctx.beginPath();ctx.ellipse(cx,cy,g.rx,g.ry,g.angle,front?0:Math.PI,front?Math.PI:pi2);ctx.stroke();
+      ctx.beginPath();ctx.ellipse(g.cx,g.cy,g.rx,g.ry,g.angle,front?0:Math.PI,front?Math.PI:pi2);ctx.stroke();
       if(front){
         const moving=orbitPoint(g,elapsed*.36+ring.phase);
         ctx.setLineDash([]);ctx.beginPath();ctx.arc(moving.x,moving.y,highlight?2.45:1.8,0,pi2);ctx.fillStyle=tone(ring.tone,highlight?.95:.64);ctx.fill();
@@ -659,6 +1015,7 @@ function makeParticleGlobe(host,canvas,readout){
   function effectEnvelope(e){
     if(!e)return 0;
     const t=e.age/e.duration;
+    if(e.kind==='gravity')return e.startAmount+(e.targetAmount-e.startAmount)*smooth(clamp(t,0,1));
     if(t>=1)return 0;
     if(t<.23)return (e.startAmount??0)+((e.peak??1)-(e.startAmount??0))*smooth(t/.23);
     return (e.peak??1)*Math.pow(1-smooth((t-.23)/.77),1.25);
@@ -668,12 +1025,260 @@ function makeParticleGlobe(host,canvas,readout){
     const mix=smooth(clamp(e.age/.24,0,1));
     return {x:e.fromX+(e.x-e.fromX)*mix,y:e.fromY+(e.y-e.fromY)*mix};
   }
+  function drawSmallParticleBody(x,y,r,source,baseColor,angle,lightX,lightY,opacity=1,solar=false,scatter=0){
+    if(r<1.4||opacity<.14)return;
+    const ca=Math.cos(angle),sa=Math.sin(angle),cb=Math.cos(.26),sb=Math.sin(.26),warm=paletteLight?[174,105,56]:[255,204,146];
+    for(const bucket of skyBuckets)bucket.length=0;
+    for(let i=0;i<source.length;i+=4){
+      const px=source[i],py=source[i+1],pz=source[i+2],seed=source[i+3],rx=px*ca+pz*sa,rz=-px*sa+pz*ca,ry=py*cb-rz*sb,depth=py*sb+rz*cb;
+      const front=(depth+1)*.5,perspective=3.6/(3.6-depth),illuminated=solar||rx*lightX+ry*lightY>-.1;
+      const d=Math.min(2,Math.floor(front*2.999)),dotRadius=((solar?.48:.39)+front*(solar?.41:.36))*(solar?1+.18*solarGravity.amount:1);
+      const spread=1+scatter*(.20+.82*seed),jitter=scatter*r*.16;
+      skyBuckets[d*2+(illuminated?1:0)].push(x+rx*r*perspective*spread+Math.cos(seed*53+depth)*jitter,y+ry*r*perspective*spread+Math.sin(seed*41+rx)*jitter,dotRadius*(.89+.11*seed)*perspective);
+    }
+    ctx.save();ctx.globalAlpha=opacity;
+    for(let d=0;d<3;d++)for(let lit=0;lit<2;lit++){
+      const dots=skyBuckets[d*2+lit];if(!dots.length)continue;
+      const rgb=planetBlend(baseColor,warm,solar?.22+d*.12:lit?.20:0);
+      ctx.fillStyle=seasonalRGB(rgb,(.20+.32*d)*(lit?1:.68));ctx.beginPath();
+      for(let j=0;j<dots.length;j+=3){ctx.moveTo(dots[j]+dots[j+2],dots[j+1]);ctx.arc(dots[j],dots[j+1],dots[j+2],0,pi2)}ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawCelestialSky(){
+    const light=paletteLight,sx=solarGravity.sunX,sy=solarGravity.sunY,zoom=solarGravity.amount,smallR=Math.max(8,Math.min(16,baseRadius*.128)),sr=smallR+(baseRadius*.82-smallR)*smooth(zoom),age=solarBurstStart===null?Infinity:elapsed-solarBurstStart;
+    const bursting=age>=.85&&age<4.6,phase=age<.85?'charge':age<3.1?'burst':age<4.6?'restore':'idle';
+    const burn=age<.85?1+age*.20:bursting?Math.max(.07,Math.min(1,(age-3.1)/1.5)):1;
+    const solarField=solarGravity.field,blast=solarField.burst,crush=solarField.crush;
+    const bodyX=sx+solarField.bodyX,bodyY=sy+solarField.bodyY;
+    const sunRadius=Math.max(.3,sr*burn*(1+.10*blast-.08*sunPress)*(1-.48*crush)*(1+(hoverKey==='sun'?.025:0))),auraRadius=Math.max(sr*1.65,Math.min(sr*4.8,baseRadius*1.55));
+    ctx.save();
+    // A diffuse directional light is laid under the planetary system.
+    const wash=ctx.createRadialGradient(sx,sy,0,sx,sy,baseRadius*2.65);wash.addColorStop(0,light?'rgba(218,139,57,.085)':'rgba(239,157,84,.11)');wash.addColorStop(.48,light?'rgba(225,155,83,.035)':'rgba(222,133,64,.055)');wash.addColorStop(1,'rgba(226,148,75,0)');
+    ctx.fillStyle=wash;ctx.fillRect(0,0,width,height);
+    const aura=ctx.createRadialGradient(bodyX,bodyY,sunRadius*.2,bodyX,bodyY,auraRadius);aura.addColorStop(0,light?'rgba(242,169,75,.18)':'rgba(255,184,92,.28)');aura.addColorStop(.35,'rgba(240,153,65,.085)');aura.addColorStop(1,'rgba(240,153,65,0)');
+    ctx.fillStyle=aura;ctx.beginPath();ctx.arc(bodyX,bodyY,auraRadius,0,pi2);ctx.fill();
+    const main=solarGravity.mainOrbit;
+    if(main){
+      ctx.save();ctx.strokeStyle=seasonalRGB(particlePalette[2],.12+.24*zoom);ctx.lineWidth=zoom>.5?1.1:.7;
+      ctx.setLineDash([3,5]);ctx.beginPath();ctx.ellipse(main.cx,main.cy,main.rx,main.ry,main.rotation,0,pi2);ctx.stroke();ctx.restore();
+    }
+    const planets=[],worldDraw=[],count=width>=390?3:2;
+    for(let i=0;i<count;i++){
+      const def=solarWorlds[i],rr=def.size,a=def.phase+elapsed*def.speed,rotation=def.tilt,cos=Math.cos(rotation),sin=Math.sin(rotation),distanceScale=5.5;
+      // World coordinates and fixed camera fit depend on the viewport, not the
+      // Sun's focus scale or changing center; bodies may naturally pass offscreen.
+      const worldRx=baseRadius*def.span*distanceScale,worldRy=worldRx*def.ratio;
+      const capX=Math.max(1,Math.min(solarGravity.homeX,width-solarGravity.homeX)-rr-7),capY=Math.max(1,height/2-rr-7);
+      const projection=Math.min(1,capX/Math.hypot(worldRx*cos,worldRy*sin),capY/Math.hypot(worldRx*sin,worldRy*cos));
+      const rx=worldRx*projection*solarField.orbitScale,ry=worldRy*projection*solarField.orbitScale,ox=Math.cos(a)*rx,oy=Math.sin(a)*ry;
+      const orbitX=sx+solarField.orbitX,orbitY=sy+solarField.orbitY;
+      let x=orbitX+ox*cos-oy*sin,y=orbitY+ox*sin+oy*cos;
+      ctx.strokeStyle=seasonalRGB(particlePalette[[1,5,7][i]],.15);ctx.lineWidth=.7;ctx.beginPath();ctx.ellipse(orbitX,orbitY,rx,ry,rotation,0,pi2);ctx.stroke();
+      let dx=sx-x,dy=sy-y,len=Math.max(1,Math.hypot(dx,dy));dx/=len;dy/=len;
+      if(bursting){const f=Math.sin(Math.PI*clamp((age-.85)/3.75,0,1))*.12;x-=dx*baseRadius*f;y-=dy*baseRadius*f}
+      const rgb=particlePalette[[1,5,7][i]],visible=x+rr>=0&&x-rr<=width&&y+rr>=0&&y-rr<=height;
+      if(visible)worldDraw.push({x,y,rr,rgb,angle:a*.7+elapsed*.21,dx,dy});
+      planets.push({x,y,r:rr,visible,sunDistance:Math.hypot(x-sx,y-sy),orbit:{cx:orbitX,cy:orbitY,rx,ry,angle:a,rotation,worldRx,worldRy,distanceScale},style:'particles',points:smallWorldPoints.length/4});
+    }
+    // Feather the long orbital trails and light together before drawing the
+    // bodies. Distant planets remain sharp even near the canvas margins.
+    ctx.save();ctx.globalCompositeOperation='destination-in';
+    const horizontal=ctx.createLinearGradient(0,0,width,0),vertical=ctx.createLinearGradient(0,0,0,height);
+    for(const mask of [horizontal,vertical]){mask.addColorStop(0,'rgba(0,0,0,0)');mask.addColorStop(.105,'rgba(0,0,0,1)');mask.addColorStop(.895,'rgba(0,0,0,1)');mask.addColorStop(1,'rgba(0,0,0,0)')}
+    ctx.fillStyle=horizontal;ctx.fillRect(0,0,width,height);ctx.fillStyle=vertical;ctx.fillRect(0,0,width,height);ctx.restore();
+    // Like the main globe and its core, the star is composed of points,
+    // not an opaque realistic ball. Its own glow remains separate.
+    const sunColor=planetBlend(light?[174,89,43]:[255,160,90],effectPalette[0],scene.event?.29:.19),sunOpacity=bursting?Math.max(.12,burn):1;
+    const detail=smooth(clamp((zoom-.12)/.72,0,1));
+    // Three independently rotating, translucent shells and a bright interior.
+    // The layers remain visible through one another instead of making a solid ball.
+    const layers=[{scale:.69,color:light?[169,69,44]:[255,120,66],turn:-.27},{scale:.43,color:light?[195,104,35]:[255,181,82],turn:.39},{scale:.22,color:light?[181,118,32]:[255,233,171],turn:-.54}];
+    for(let i=0;i<layers.length;i++){
+      const layer=layers[i],r=sr*burn*layer.scale*(1+.19*blast+.07*sunPress)*(1-.44*crush),source=solarLayers[i];
+      layer.renderRadius=r;const glow=ctx.createRadialGradient(bodyX,bodyY,0,bodyX,bodyY,Math.max(.1,r*1.35));glow.addColorStop(0,seasonalRGB(layer.color,(.07+i*.055)*sunOpacity));glow.addColorStop(1,seasonalRGB(layer.color,0));
+      ctx.fillStyle=glow;ctx.beginPath();ctx.arc(bodyX,bodyY,Math.max(.1,r*1.35),0,pi2);ctx.fill();
+      drawSmallParticleBody(bodyX,bodyY,r,source,planetBlend(layer.color,effectPalette[i],.10),elapsed*layer.turn+i*.9+sunTurn*(1-i*.14),0,0,sunOpacity*(.35+.65*detail),true,blast*.35);
+      if(zoom>.04){ctx.strokeStyle=seasonalRGB(layer.color,(.25+i*.035)*zoom*sunOpacity);ctx.lineWidth=.85;ctx.beginPath();ctx.arc(bodyX,bodyY,r*1.03,0,pi2);ctx.stroke();ctx.strokeStyle=seasonalRGB(layer.color,.15*zoom*sunOpacity);ctx.beginPath();ctx.ellipse(bodyX,bodyY,r,r*.78,i*.9+elapsed*.05,0,pi2);ctx.stroke()}
+    }
+    drawSmallParticleBody(bodyX,bodyY,sunRadius,sunPoints,sunColor,elapsed*.31+sunTurn,0,0,sunOpacity*(1-detail),true,blast);
+    if(detail>0)drawSmallParticleBody(bodyX,bodyY,sunRadius,largeSunPoints,sunColor,elapsed*.31+sunTurn,0,0,sunOpacity*detail*.90,true,blast);
+    if(zoom>.001){
+      ctx.strokeStyle=seasonalRGB(sunColor,.23*zoom*sunOpacity);ctx.lineWidth=.8;ctx.beginPath();ctx.arc(bodyX,bodyY,sunRadius*1.055,0,pi2);ctx.stroke();
+      for(let i=0;i<7;i++){const a=elapsed*.09+i*pi2/7,span=.17+.08*Math.sin(i*2.7+elapsed*.21),h=sunRadius*(1.065+.021*Math.sin(elapsed*.7+i));ctx.strokeStyle=seasonalRGB(sunColor,.26*zoom*sunOpacity);ctx.beginPath();ctx.arc(bodyX,bodyY,h,a,a+span);ctx.stroke()}
+    }
+    // A few soft prominences give the small star a living outline.
+    if(!bursting){for(let i=0;i<3;i++){const a=elapsed*.18+i*pi2/3;ctx.strokeStyle=light?'rgba(190,114,41,.30)':'rgba(253,176,94,.32)';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(bodyX,bodyY,sunRadius+2+Math.sin(elapsed+i)*.9,a,a+.60);ctx.stroke()}}
+    let sunMotifs=drawSolarCalendar(bodyX,bodyY,sunRadius,zoom>.55?10:3,0);
+    for(let i=0;i<layers.length;i++)sunMotifs+=drawSolarCalendar(bodyX,bodyY,layers[i].renderRadius,zoom>.55?3:1,i+1);
+    for(const w of worldDraw){drawSmallParticleBody(w.x,w.y,w.rr,smallWorldPoints,w.rgb,w.angle,w.dx,w.dy,.96);if(scene.event)drawSolarCalendar(w.x,w.y,w.rr,2,2)}
+    // A warm expanding shockwave makes the impulse legible without deforming
+    // the unrelated interactive planet in the foreground.
+    if(blast>.001||crush>.001){
+      ctx.save();ctx.strokeStyle=seasonalRGB(sunColor,.34*Math.max(blast,crush));ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(bodyX,bodyY,Math.max(.1,sr*(1+.95*blast-.36*crush)),0,pi2);ctx.stroke();ctx.restore();
+    }
+    let fragments=0;
+    if(bursting){
+      const p=clamp((age-.85)/3.75,0,1),travel=Math.sin(Math.PI*p)*baseRadius*1.40,opacity=Math.sin(Math.PI*p)*.81,colors=effectPalette;
+      for(let i=0;i<(width<320?34:58);i++){const a=i*GOLDEN_ANGLE,seed=((i*137+71)%257)/257,r=sr+travel*(.40+seed*.6),x=sx+Math.cos(a)*r,y=sy+Math.sin(a)*r;ctx.strokeStyle=seasonalRGB(colors[i%8],opacity*.6);ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(x-Math.cos(a)*baseRadius*.09*(1-p),y-Math.sin(a)*baseRadius*.09*(1-p));ctx.lineTo(x,y);ctx.stroke();ctx.fillStyle=seasonalRGB(colors[i%8],opacity);ctx.beginPath();ctx.arc(x,y,.65+seed*.85,0,pi2);ctx.fill();fragments++}
+      ctx.strokeStyle=seasonalRGB(colors[1],opacity*.30);ctx.lineWidth=1;ctx.beginPath();ctx.arc(sx,sy,Math.max(.1,sr+travel),0,pi2);ctx.stroke();
+    }
+    ctx.restore();
+    celestialState={sun:{x:bodyX,y:bodyY,restX:sx,restY:sy,r:sunRadius,baseR:sr,style:'particles',points:detail>.5?largeSunPoints.length/4:sunPoints.length/4,layers:layers.map((l,i)=>({radius:l.renderRadius,x:bodyX,y:bodyY,points:solarLayers[i].length/4})),calendar:{theme:scene.theme,motifs:sunMotifs},burst:blast,crush,turn:sunTurn},planets,mainOrbit:main?{...main}:null,phase,fragments};
+  }
+  function drawSeasonAtmosphere(){
+    const theme=scene.theme,season=scene.season,t=elapsed,weatherCount=width<320?15:24;
+    ctx.save();
+    // All atmosphere stays behind the interactive globe and its orbital labels.
+    if(season==='summer'&&!scene.event){
+      const lakeY=cy+radius*.92;ctx.fillStyle=seasonalRGB(effectPalette[0],paletteLight?.08:.10);
+      ctx.beginPath();ctx.ellipse(cx,lakeY,radius*1.25,radius*.22,0,0,pi2);ctx.fill();
+      for(let i=0;i<3;i++){const p=(t*.22+i/3)%1;ctx.strokeStyle=seasonalRGB(effectPalette[i],.23*(1-p));ctx.lineWidth=.8;ctx.beginPath();ctx.ellipse(cx,lakeY,radius*(.4+p*.92),radius*(.055+p*.19),0,0,pi2);ctx.stroke()}
+    }
+    if(theme==='newyear'||theme==='winter'||theme==='spring'||theme==='autumn'||theme==='roses'||theme==='hearts'||theme==='spring-start'){
+      for(let i=0;i<weatherCount;i++){
+        const seed=((i*137+43)%257)/257,phase=((i*71+11)%239)/239,fall=(phase+t*(theme==='hearts'?.026:theme==='winter'||theme==='newyear'?.032:.045))%1;
+        const direction=theme==='hearts'||theme==='spring-start',x=cx+(seed-.5)*width*.86+Math.sin(t*.55+i*2.17)*radius*.15,y=height*(.08+(direction?1-fall:fall)*.84);
+        const fade=Math.min(1,fall*6,(1-fall)*6),r=(width<320?.75:1.0)+seed*1.0;
+        if(theme==='winter'||theme==='newyear'){
+          ctx.fillStyle=seasonalRGB(effectPalette[theme==='newyear'?7:i%3],(.22+seed*.24)*fade);ctx.beginPath();ctx.arc(x,y,r,0,pi2);ctx.fill();
+          if(i%7===0){ctx.strokeStyle=seasonalRGB(effectPalette[theme==='newyear'?7:0],.38*fade);ctx.beginPath();ctx.moveTo(x-r*2,y);ctx.lineTo(x+r*2,y);ctx.moveTo(x,y-r*2);ctx.lineTo(x,y+r*2);ctx.stroke()}
+        }else if(theme==='hearts'){
+          ctx.fillStyle=seasonalRGB(effectPalette[i%4],.25*fade);heartPath(ctx,x,y,r*1.75);ctx.fill();
+        }else if(theme==='spring-start'){
+          ctx.strokeStyle=seasonalRGB(effectPalette[i%8],.38*fade);ctx.lineWidth=.9;ctx.beginPath();ctx.moveTo(x-r*1.5,y);ctx.lineTo(x+r*1.5,y);ctx.moveTo(x,y-r*1.5);ctx.lineTo(x,y+r*1.5);ctx.stroke();
+        }else{
+          ctx.fillStyle=seasonalRGB(effectPalette[theme==='autumn'?i%5:3+i%3],.28*fade);ctx.beginPath();ctx.ellipse(x,y,r*1.55,r*.57,t*.7+i,0,pi2);ctx.fill();
+          if(theme==='autumn'){ctx.strokeStyle=seasonalRGB(effectPalette[2],.26*fade);ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x+r,y);ctx.stroke()}
+        }
+      }
+    }
+    ctx.restore();
+  }
+  function localFireworks(x,y,r,seed,count=16){
+    if(!['fireworks-feb','fireworks-may','newyear'].includes(scene.theme))return;
+    const festive=scene.theme==='newyear',period=festive?4.8:scene.theme==='fireworks-may'?3.1:4.0;
+    const phase=(elapsed/period+seed)%1,progress=1-Math.pow(1-phase,2),fade=Math.sin(Math.PI*phase)*(festive?.47:.75);
+    if(fade<.015)return;
+    ctx.save();ctx.lineWidth=width<320?.65:.9;
+    for(let j=0;j<count;j++){
+      const a=j*pi2/count+seed*7,dist=r*progress*(.77+.23*Math.sin(j*4.21+seed));
+      const ex=x+Math.cos(a)*dist,ey=y+Math.sin(a)*dist+phase*phase*r*.12,tail=dist*(.72+.1*phase);
+      ctx.strokeStyle=seasonalRGB(effectPalette[(j+Math.floor(seed*8))%8],fade);ctx.beginPath();ctx.moveTo(x+Math.cos(a)*tail,y+Math.sin(a)*tail+phase*phase*r*.12);ctx.lineTo(ex,ey);ctx.stroke();
+      ctx.fillStyle=seasonalRGB(effectPalette[(j+2)%8],fade*.85);ctx.beginPath();ctx.arc(ex,ey,width<320?.65:1.1,0,pi2);ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawSolarCalendar(x,y,r,count,layer){
+    if(r<1.2)return 0;
+    const theme=scene.theme,t=elapsed;
+    ctx.save();
+    if(theme==='summer'){
+      for(let i=0;i<Math.min(2,count);i++){const q=(t*.24+i*.5+layer*.17)%1;ctx.strokeStyle=seasonalRGB(effectPalette[2+i],.15+.25*(1-q));ctx.lineWidth=.75;ctx.beginPath();ctx.ellipse(x,y,r*(.84+q*.39),r*(.32+q*.27),t*.09+layer*.5,0,pi2);ctx.stroke()}
+    }else if(theme==='fireworks-feb'||theme==='fireworks-may'){
+      localFireworks(x,y,r*1.35,.23+layer*.17,Math.max(5,count*2));
+    }else{
+      for(let i=0;i<count;i++){
+        const angle=i*GOLDEN_ANGLE+t*(layer%2?-.39:.27)+layer*.83,q=(t*.16+i/count+layer*.13)%1,spread=r*(.78+.35*q),px=x+Math.cos(angle)*spread,py=y+Math.sin(angle)*spread;
+        const d=Math.max(.7,Math.min(4.4,r*.042)),opacity=.35+.55*Math.sin(Math.PI*q);
+        ctx.globalAlpha=opacity;
+        if(theme==='newyear'){
+          const color=effectPalette[(i+layer*2)%8];ctx.fillStyle=seasonalRGB(color,.24);ctx.beginPath();ctx.arc(px,py,d*2,0,pi2);ctx.fill();ctx.fillStyle=seasonalRGB(color,.95);ctx.beginPath();ctx.arc(px,py,d*.80,0,pi2);ctx.fill();
+        }else if(theme==='hearts'){
+          ctx.fillStyle=seasonalRGB(effectPalette[(i+layer)%4],.90);heartPath(ctx,px,py,d*1.5);ctx.fill();
+        }else if(theme==='roses'){
+          rosePath(ctx,px,py,d*1.4,seasonalRGB(effectPalette[1],.92),seasonalRGB(effectPalette[3],.95),seasonalRGB(effectPalette[5],.90),angle);
+        }else if(theme==='spring'||theme==='autumn'){
+          ctx.fillStyle=seasonalRGB(effectPalette[theme==='spring'?3+i%3:i%5],.8);ctx.beginPath();ctx.ellipse(px,py,d*1.45,d*.62,angle+.6,0,pi2);ctx.fill();
+        }else{
+          ctx.strokeStyle=seasonalRGB(effectPalette[theme==='winter'?i%3:(i+layer)%8],.86);ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(px-d,py);ctx.lineTo(px+d,py);ctx.moveTo(px,py-d);ctx.lineTo(px,py+d);if(theme==='winter'||theme==='spring-start'){ctx.moveTo(px-d*.65,py-d*.65);ctx.lineTo(px+d*.65,py+d*.65)}ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();return count;
+  }
+  function drawCoreCalendar(centerX,centerY){
+    // The inner sphere has the same calendar as its surroundings, but its
+    // amber particles remain visible underneath the miniature decorations.
+    const theme=scene.theme,t=elapsed,count=width<300?5:8;coreMotifs=0;
+    ctx.save();
+    if(theme==='summer'){
+      for(let i=0;i<2;i++){const q=(t*.22+i*.5)%1;ctx.strokeStyle=seasonalRGB(effectPalette[0],(.16+.17*(1-q)));ctx.lineWidth=.65;ctx.beginPath();ctx.ellipse(centerX,centerY+coreRadius*.24,coreRadius*(.55+q*.77),coreRadius*(.12+q*.28),-.23,0,pi2);ctx.stroke();coreMotifs++}
+    }else if(theme==='fireworks-feb'||theme==='fireworks-may'){
+      localFireworks(centerX,centerY,coreRadius*1.45,.11,14);localFireworks(centerX,centerY,coreRadius*1.62,.62,12);coreMotifs=26;
+    }else{
+      for(let i=0;i<count;i++){
+        const phase=(t*(theme==='newyear'?.22:.16)+i/count)%1,angle=i*GOLDEN_ANGLE+t*(theme==='newyear'?.69:.31);
+        const spread=coreRadius*(theme==='newyear'?1.04:.64+phase*.62),x=centerX+Math.cos(angle)*spread,y=centerY+Math.sin(angle)*spread*.84;
+        const fade=theme==='newyear'?(.52+.48*(.5+.5*Math.sin(t*2.4+i))):(.35+.65*Math.sin(Math.PI*phase)),r=Math.max(1,coreRadius*.054);
+        ctx.globalAlpha=fade;
+        if(theme==='newyear'){
+          ctx.fillStyle=seasonalRGB(effectPalette[i%8],.19);ctx.beginPath();ctx.arc(x,y,r*2.0,0,pi2);ctx.fill();
+          ctx.fillStyle=seasonalRGB(effectPalette[i%8],.95);ctx.beginPath();ctx.arc(x,y,r*.82,0,pi2);ctx.fill();
+        }else if(theme==='hearts'){
+          ctx.fillStyle=seasonalRGB(effectPalette[i%4],.85);heartPath(ctx,x,y,r*1.5);ctx.fill();
+        }else if(theme==='roses'){
+          rosePath(ctx,x,y,r*1.35,seasonalRGB(effectPalette[1],.92),seasonalRGB(effectPalette[3],.95),seasonalRGB(effectPalette[5],.9),angle);
+        }else if(theme==='spring'||theme==='autumn'){
+          ctx.fillStyle=seasonalRGB(effectPalette[theme==='spring'?3+i%3:i%5],.68);ctx.beginPath();ctx.ellipse(x,y,r*1.3,r*.51,angle+.4,0,pi2);ctx.fill();
+        }else {
+          const idx=theme==='winter'?i%3:2+i%3;ctx.strokeStyle=seasonalRGB(effectPalette[idx],theme==='winter'?.72:.86);ctx.lineWidth=.7;
+          ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x+r,y);ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);if(theme==='spring-start'){ctx.moveTo(x-r*.65,y-r*.65);ctx.lineTo(x+r*.65,y+r*.65)}ctx.stroke();
+        }
+        coreMotifs++;
+      }
+    }
+    ctx.restore();
+  }
+  function drawCore(){
+    // A second, transparent particle sphere lives at the center. Its warmer
+    // light remains consistent with the Studio palette through every season.
+    const burst=effectEnvelope(effects.get('burst')),compression=effectEnvelope(effects.get('crush'));
+    const breath=motionAllowed()?.018*Math.sin(elapsed*1.45):0;
+    const festivePulse=scene.event&&motionAllowed()?.027*(1+Math.sin(elapsed*(scene.theme==='hearts'?3.0:1.7))):0;
+    // The inner sphere follows the direction of the outer deformation: an
+    // impact at the rim compresses both layers, while a central burst expands it.
+    const pressingRim=gesture?.hit?.distance>=.58||compression>.001;
+    coreScale=Math.max(.48,(1+breath+festivePulse+(pressingRim?-.20:.23)*press+.17*Math.min(1,burst))*(1-.46*Math.min(1,compression)));
+    coreRadius=radius*.32*coreScale;
+    // The shell shifts toward the press origin and twists during a crush.
+    // Translate the whole core (halo, particles and seasonal motifs) with
+    // the average shell displacement, not just its radius.
+    const origin=effectOrigin(effects.get('crush')),shellScale=radius*(1+.022*Math.sin(elapsed*.88)-.13*press-squeeze),turn=compression*.63*.8,ct=Math.cos(turn),st=Math.sin(turn),shift=shellScale*.20*compression;
+    coreCenterX=cx+shift*(origin.x*ct-origin.y*st);coreCenterY=cy+shift*(origin.x*st+origin.y*ct);
+    const light=paletteLight,halo=ctx.createRadialGradient(coreCenterX,coreCenterY,0,coreCenterX,coreCenterY,coreRadius*1.77);
+    halo.addColorStop(0,light?'rgba(218,132,63,.12)':'rgba(250,157,71,.20)');
+    halo.addColorStop(.49,light?'rgba(222,142,82,.08)':'rgba(239,150,71,.115)');
+    halo.addColorStop(1,'rgba(226,136,67,0)');
+    ctx.save();ctx.fillStyle=halo;ctx.beginPath();ctx.arc(coreCenterX,coreCenterY,coreRadius*1.77,0,pi2);ctx.fill();
+    const a=yaw*.82+elapsed*.07,b=pitch*.85,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+    for(const group of coreBuckets)group.length=0;for(const group of coreAccentBuckets)group.length=0;
+    for(let i=0;i<corePoints.length;i+=4){
+      const x=corePoints[i],y=corePoints[i+1],z=corePoints[i+2],seed=corePoints[i+3],rx=x*ca+z*sa,rz=-x*sa+z*ca,ry=y*cb-rz*sb,depth=y*sb+rz*cb;
+      const front=(depth+1)*.5,perspective=3.45/(3.45-depth),px=coreCenterX+coreRadius*rx*perspective,py=coreCenterY+coreRadius*ry*perspective;
+      const r=(width<300?.45:.55)+front*(width<300?.58:.72),bucket=Math.max(0,Math.min(5,Math.floor(front*5.999)));
+      const dotRadius=r*perspective*(.87+.13*seed);coreBuckets[bucket].push(px,py,dotRadius);
+      if(scene.event&&seed>.77&&front>.50)coreAccentBuckets[Math.floor(seed*997)%8].push(px,py,dotRadius*.88);
+    }
+    for(let d=0;d<coreBuckets.length;d++){
+      const dots=coreBuckets[d];if(!dots.length)continue;
+      ctx.fillStyle=light?seasonalRGB([195+d*4,94+d*9,42+d*6],.23+d*.145):seasonalRGB([224+d*6,122+d*16,68+d*15],.19+d*.16);
+      ctx.beginPath();for(let i=0;i<dots.length;i+=3){ctx.moveTo(dots[i]+dots[i+2],dots[i+1]);ctx.arc(dots[i],dots[i+1],dots[i+2],0,pi2)}ctx.fill();
+    }
+    for(let h=0;h<coreAccentBuckets.length;h++){
+      const dots=coreAccentBuckets[h];if(!dots.length)continue;
+      const alpha=scene.theme==='newyear'?.55+.35*(.5+.5*Math.sin(elapsed*2+h*1.8)):.66;
+      ctx.fillStyle=seasonalRGB(effectPalette[h],alpha);ctx.beginPath();for(let i=0;i<dots.length;i+=3){ctx.moveTo(dots[i]+dots[i+2],dots[i+1]);ctx.arc(dots[i],dots[i+1],dots[i+2],0,pi2)}ctx.fill();
+    }
+    ctx.restore();drawCoreCalendar(coreCenterX,coreCenterY);
+  }
   function drawSphere(){
     const cyaw=Math.cos(yaw),syaw=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
     const burst=effects.get('burst'),crush=effects.get('crush'),blast=effectEnvelope(burst),compression=effectEnvelope(crush);
     const bo=effectOrigin(burst),co=effectOrigin(crush);
     const waveStrength=Math.min(1.2,[...effects.values()].filter(e=>e.kind==='orbit').reduce((n,e)=>n+effectEnvelope(e),0));
-    const scale=radius*(1+.022*Math.sin(elapsed*.88)-.13*press-squeeze),baseDot=width<300?.54:.64;
+    const scale=radius*(1+.022*Math.sin(elapsed*.88)-.13*press-squeeze),baseDot=width<300?.54:.64,decorations=[],snowCaps=[];
     for(const bucket of buckets)bucket.length=0;for(const glow of glows)glow.length=0;
     for(let i=0;i<points.length;i+=4){
       const x=points[i],y=points[i+1],z=points[i+2],seed=points[i+3];
@@ -701,21 +1306,28 @@ function makeParticleGlobe(host,canvas,readout){
         xx=ox*c-yy*s;yy=ox*s+yy*c;
       }
       const sx=cx+scale*xx,sy=cy+scale*yy;
-      const shimmer=.86+.14*Math.sin(seed*48+elapsed*1.2+ry*2.7),r=Math.max(.35,(baseDot+front*.91)*perspective*shimmer*(1+.18*local));
-      const d=clamp(Math.floor(front*7.999),0,7),v=rx*.75-ry*.37+seed*.16,h=v<-.21?0:v>.27?2:1;
-      buckets[d*3+h].push(sx,sy,r);
-      if(i%196===0&&front>.47)glows[h].push(sx,sy,r*3.0);
+      const twinkle=scene.theme==='newyear'?.69+.31*(.5+.5*Math.sin(seed*49+elapsed*2.1)):1;
+      const shimmer=.86+.14*Math.sin(seed*48+elapsed*1.2+ry*2.7),r=Math.max(.22,(baseDot+front*.91)*Math.sqrt(radius/baseRadius)*perspective*shimmer*(1+.18*local)*twinkle*(.94+.17*clamp(.5+(-rx*.70-ry*.55)*.5,0,1)));
+      const d=clamp(Math.floor(front*7.999),0,7),h=planetParticleTone(seed,rx,ry);
+      if(scene.theme==='winter'&&y<-.40+seed*.18&&seed>.56&&front>.58)snowCaps.push(sx,sy,r*.67);
+      if(front>.66&&i%92===0&&(scene.theme==='roses'||scene.theme==='hearts'||scene.theme==='spring-start'))decorations.push({sx,sy,r,seed,front});
+      buckets[d*PLANET_TONES+h].push(sx,sy,r);
+      if((i%196===0||scene.theme==='newyear'&&i%52===0)&&front>.47)glows[h].push(sx,sy,r*(scene.theme==='newyear'?3.7:3.0));
     }
-    for(let h=0;h<3;h++){
+    ctx.save();for(let h=0;h<PLANET_TONES;h++){
       const glow=glows[h];if(!glow.length)continue;ctx.beginPath();
       for(let j=0;j<glow.length;j+=3){ctx.moveTo(glow[j]+glow[j+2],glow[j+1]);ctx.arc(glow[j],glow[j+1],glow[j+2],0,pi2)}
-      ctx.fillStyle=glowColors[h];ctx.fill();
+      ctx.globalAlpha=scene.theme==='newyear'?.62+.38*(.5+.5*Math.sin(elapsed*1.7+h*1.8)):1;ctx.fillStyle=glowColors[h];ctx.fill();
     }
-    for(let d=0;d<8;d++)for(let h=0;h<3;h++){
-      const b=buckets[d*3+h];if(!b.length)continue;ctx.beginPath();
+    for(let d=0;d<8;d++)for(let h=0;h<PLANET_TONES;h++){
+      const b=buckets[d*PLANET_TONES+h];if(!b.length)continue;ctx.beginPath();
       for(let i=0;i<b.length;i+=3){ctx.moveTo(b[i]+b[i+2],b[i+1]);ctx.arc(b[i],b[i+1],b[i+2],0,pi2)}
-      ctx.fillStyle=colors[d][h];ctx.fill();
+      ctx.globalAlpha=scene.theme==='newyear'?.66+.34*(.5+.5*Math.sin(elapsed*1.9+h*1.55)):1;ctx.fillStyle=colors[d][h];ctx.fill();
     }
+    ctx.restore();
+    if(snowCaps.length){ctx.save();ctx.fillStyle=seasonalRGB(effectPalette[0],paletteLight?.52:.78);ctx.beginPath();for(let n=0;n<snowCaps.length;n+=3){ctx.moveTo(snowCaps[n]+snowCaps[n+2],snowCaps[n+1]);ctx.arc(snowCaps[n],snowCaps[n+1],snowCaps[n+2],0,pi2)}ctx.fill();ctx.restore()}
+    for(const p of decorations){ctx.save();ctx.globalAlpha=.68+.32*p.front;const r=Math.max(2.4,p.r*2.45);if(scene.theme==='roses'){rosePath(ctx,p.sx,p.sy,r,seasonalRGB(effectPalette[1],.92),seasonalRGB(effectPalette[3],.9),seasonalRGB(effectPalette[5],.86),p.seed*6+elapsed*.15)}else if(scene.theme==='hearts'){ctx.fillStyle=seasonalRGB(effectPalette[Math.floor(p.seed*4)],.9);heartPath(ctx,p.sx,p.sy,r);ctx.fill()}else{ctx.strokeStyle=seasonalRGB(effectPalette[2],.8);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.sx-r,p.sy);ctx.lineTo(p.sx+r,p.sy);ctx.moveTo(p.sx,p.sy-r);ctx.lineTo(p.sx,p.sy+r);ctx.stroke()}ctx.restore()}
+    if(['fireworks-feb','fireworks-may','newyear'].includes(scene.theme)){localFireworks(cx-radius*.30,cy-radius*.45,radius*.83,.21,20);localFireworks(cx+radius*.42,cy-radius*.18,radius*.67,.64,18);if(scene.theme==='fireworks-may')localFireworks(cx,cy+radius*.26,radius*.72,.91,22)}
     // A separate softly faded shockwave acknowledges every click, including when a deformation is already active.
     ctx.save();ctx.lineWidth=1;
     for(const w of shockwaves){
@@ -727,50 +1339,86 @@ function makeParticleGlobe(host,canvas,readout){
     ctx.restore();
   }
 
+  function drawMiniCore(x,y,r,index,breakup,hot,a,b){
+    const wave=scene.event&&motionAllowed()?.035*(1+Math.sin(elapsed*1.9+index)):0;
+    const cr=r*.29*(1+wave+breakup*.29+(hot?.09:0)),glow=ctx.createRadialGradient(x,y,0,x,y,cr*2.05);
+    glow.addColorStop(0,paletteLight?'rgba(204,103,43,.30)':'rgba(251,143,63,.34)');glow.addColorStop(.58,'rgba(229,140,70,.13)');glow.addColorStop(1,'rgba(229,140,70,0)');
+    ctx.save();ctx.fillStyle=glow;ctx.beginPath();ctx.arc(x,y,cr*2.05,0,pi2);ctx.fill();
+    const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+    for(let i=0;i<miniCorePoints.length;i+=4){
+      const px=miniCorePoints[i],py=miniCorePoints[i+1],pz=miniCorePoints[i+2],seed=miniCorePoints[i+3],rx=px*ca+pz*sa,rz=-px*sa+pz*ca,ry=py*cb-rz*sb,depth=py*sb+rz*cb;
+      const front=(depth+1)*.5,accent=scene.event&&seed>.64,rgb=accent?effectPalette[(i/4+index)%8]:paletteLight?[181,83,32]:[255,185,105];
+      ctx.fillStyle=seasonalRGB(rgb,.25+.65*front);ctx.beginPath();ctx.arc(x+rx*cr,y+ry*cr,Math.max(.45,cr*.13)*(.8+.4*front),0,pi2);ctx.fill();
+    }
+    if(scene.theme==='newyear'){const th=elapsed*1.7+index;ctx.fillStyle=seasonalRGB(effectPalette[index*2%8],.84);ctx.beginPath();ctx.arc(x+Math.cos(th)*cr*1.15,y+Math.sin(th)*cr*.88,Math.max(.65,cr*.18),0,pi2);ctx.fill()}
+    else if(scene.theme==='hearts'){ctx.fillStyle=seasonalRGB(effectPalette[index%4],.85);heartPath(ctx,x,y,cr*.59);ctx.fill()}
+    else if(scene.theme==='roses'){rosePath(ctx,x,y,Math.max(1.2,cr*.48),seasonalRGB(effectPalette[1],.91),seasonalRGB(effectPalette[3],.95),seasonalRGB(effectPalette[5],.9),a)}
+    else if(scene.theme==='spring-start'){ctx.strokeStyle=seasonalRGB(effectPalette[2],.82);ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(x-cr*.6,y);ctx.lineTo(x+cr*.6,y);ctx.moveTo(x,y-cr*.6);ctx.lineTo(x,y+cr*.6);ctx.stroke()}
+    ctx.restore();return cr;
+  }
   function drawSatellite(s,index,position){
     const x=clamp(position.x,19,width-19),y=clamp(position.y,19,height-19);
     const hot=hoverKey==='rock'+index,breakup=effectEnvelope(effects.get('rock:'+index));
-    const r=Math.max(width<300?8:11,radius*s.scale)*(1+.12*position.depth)*(hot?1.2:1);
+    const r=position.r*(1+.12*position.depth)*(hot?1.2:1);
     const a=elapsed*.43+s.seed+s.turnYaw,b=.45+Math.sin(elapsed*.21+s.seed)*.25+s.turnPitch,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
     const vertices=s.mesh.map(([vx,vy,vz])=>{
       const rx=vx*ca+vz*sa,rz=-vx*sa+vz*ca,ry=vy*cb-rz*sb,d=vy*sb+rz*cb;
       return [rx*r,ry*r,d];
     });
     const layers=faces.map(f=>({f,z:(vertices[f[0]][2]+vertices[f[1]][2]+vertices[f[2]][2])/3})).sort((a,b)=>a.z-b.z);
+    const blend=elapsed*.38+index*1.7,base=Math.floor(blend)%8,fraction=blend-Math.floor(blend),rgb=scene.theme==='newyear'?particlePalette[base].map((v,i)=>Math.round(v+(particlePalette[(base+1)%8][i]-v)*smooth(fraction))):particlePalette[(index*2)%8];
+    const rockTone=alpha=>seasonalRGB(rgb,alpha);
     ctx.save();ctx.globalAlpha=.72+.28*(position.depth+1)/2;
+    const miniRadius=drawMiniCore(x,y,r,index,breakup,hot,a,b);
     ctx.lineWidth=hot?1.08:.75;
     for(const {f,z} of layers){
       const p=vertices[f[0]],q=vertices[f[1]],v=vertices[f[2]],front=(z+1)/2;
       const faceVisibility=Math.max(smooth(clamp((z+.23)/.17,0,1)),smooth(clamp(breakup*2,0,1)));if(faceVisibility<.001)continue;
       const dx=(p[0]+q[0]+v[0])/3*breakup*2.25,dy=(p[1]+q[1]+v[1])/3*breakup*2.25;
       ctx.beginPath();ctx.moveTo(x+p[0]+dx,y+p[1]+dy);ctx.lineTo(x+q[0]+dx,y+q[1]+dy);ctx.lineTo(x+v[0]+dx,y+v[1]+dy);ctx.closePath();
-      ctx.fillStyle=tone(s.tone,(.055+.29*front)*faceVisibility);ctx.strokeStyle=tone(s.tone,(.37+.48*front)*faceVisibility);ctx.fill();ctx.stroke();
+      const snowy=scene.theme==='winter'&&(p[1]+q[1]+v[1])<-.15*r;ctx.fillStyle=snowy?seasonalRGB(effectPalette[0],(.12+.35*front)*faceVisibility):rockTone((.065+.34*front)*faceVisibility);ctx.strokeStyle=rockTone((.37+.48*front)*faceVisibility);ctx.fill();ctx.stroke();
     }
-    for(const [vx,vy,z] of vertices){if(z<-.3)continue;ctx.beginPath();ctx.arc(x+vx*(1+breakup*1.5),y+vy*(1+breakup*1.5),hot?1.6:1.12,0,pi2);ctx.fillStyle=tone(s.tone,.5+.3*(z+1)/2);ctx.fill()}
+    for(const [vi,[vx,vy,z]] of vertices.entries()){if(z<-.3)continue;ctx.beginPath();ctx.arc(x+vx*(1+breakup*1.5),y+vy*(1+breakup*1.5),((hot?1.6:scene.theme==='newyear'?1.6:1.12)*(1-.65*solarGravity.amount)),0,pi2);ctx.fillStyle=scene.theme==='newyear'?seasonalRGB(effectPalette[(vi+index)%8],.58+.36*(.5+.5*Math.sin(elapsed*2+vi))):rockTone(.5+.3*(z+1)/2);ctx.fill()}
+    if(scene.theme==='roses'){rosePath(ctx,x-r*.30,y-r*.42,Math.max(2.5,r*.28),seasonalRGB(effectPalette[1],.95),seasonalRGB(effectPalette[3],.95),seasonalRGB(effectPalette[5],.9),index)}else if(scene.theme==='hearts'){ctx.fillStyle=seasonalRGB(effectPalette[index%4],.95);heartPath(ctx,x,y-r*.55,Math.max(2.5,r*.28));ctx.fill()}
     if(hot||breakup){
       ctx.beginPath();ctx.arc(x,y,r*(1.6+breakup),0,pi2);ctx.strokeStyle=tone(s.tone,.35);ctx.setLineDash([2,4]);ctx.stroke();
     }
-    ctx.restore();satHits.push({x,y,r:Math.max(r*1.48,15),index,name:s.name});
+    ctx.restore();if(['fireworks-feb','fireworks-may','newyear'].includes(scene.theme))localFireworks(x,y,r*2.6,.33+index*.23,10);satHits.push({x,y,r:Math.max(r*1.48,15*(1-.48*solarGravity.amount)),index,name:s.name,coreRadius:miniRadius,coreTheme:scene.theme,restX:position.restX,restY:position.restY,attraction:position.attraction,targetX:position.targetX,targetY:position.targetY});
   }
   function satelliteLayout(){
     const count=width>=390?4:3,layout=[];
     for(let i=0;i<count;i++){
-      const s=satelliteDefs[i],g=orbitGeometry(rings[s.orbit]),a=s.phase+elapsed*s.speed;
-      const p=orbitPoint(g,a),r=Math.max(width<300?8:11,radius*s.scale);
+      const s=satelliteDefs[i],g=orbitGeometry(rings[s.orbit],true),a=s.phase+elapsed*s.speed;
+      const p=orbitPoint(g,a),r=Math.max((width<300?8:11)*(1-.88*solarGravity.amount),radius*s.scale);
       layout.push({...p,index:i,r});
     }
-    // Projected ellipses cross, but the tiny bodies should remain distinguishable.
-    // Separate by their visible radii and keep them outside the central particle shell.
-    for(let pass=0;pass<4;pass++){
-      for(const p of layout){
-        const dx=p.x-cx,dy=p.y-cy,dist=Math.max(.1,Math.hypot(dx,dy)),minimum=radius*1.03+p.r*.6;
-        if(dist<minimum){p.x=cx+dx*minimum/dist;p.y=cy+dy*minimum/dist}
+    // First resolve the ordinary orbital positions, then let the compression
+    // field draw them toward its selected edge. Separating around the smaller
+    // displaced shell avoids the old constraint pushing them back outward.
+    function separate(centerX,centerY,bodyRadius){
+      for(let pass=0;pass<4;pass++){
+        for(const p of layout){
+          const dx=p.x-centerX,dy=p.y-centerY,dist=Math.max(.1,Math.hypot(dx,dy)),minimum=bodyRadius*1.03+p.r*.6;
+          if(dist<minimum){p.x=centerX+dx*minimum/dist;p.y=centerY+dy*minimum/dist}
+        }
+        for(let i=0;i<layout.length;i++)for(let j=i+1;j<layout.length;j++){
+          const a=layout[i],b=layout[j],dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy),minimum=(a.r+b.r)*1.13+5;
+          if(dist<minimum){const x=dist>.01?dx/dist:1,y=dist>.01?dy/dist:0,shift=(minimum-dist)/2;a.x-=x*shift;a.y-=y*shift;b.x+=x*shift;b.y+=y*shift}
+        }
+        for(const p of layout){p.x=clamp(p.x,19,width-19);p.y=clamp(p.y,19,height-19)}
       }
-      for(let i=0;i<layout.length;i++)for(let j=i+1;j<layout.length;j++){
-        const a=layout[i],b=layout[j],dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy),minimum=(a.r+b.r)*1.13+5;
-        if(dist<minimum){const x=dist>.01?dx/dist:1,y=dist>.01?dy/dist:0,shift=(minimum-dist)/2;a.x-=x*shift;a.y-=y*shift;b.x+=x*shift;b.y+=y*shift}
-      }
-      for(const p of layout){p.x=clamp(p.x,19,width-19);p.y=clamp(p.y,19,height-19)}
+    }
+    separate(cx,cy,radius);
+    const crush=effects.get('crush'),compression=effectEnvelope(crush),origin=effectOrigin(crush);
+    const targetX=cx+origin.x*radius*.82,targetY=cy+origin.y*radius*.82,pull=.44*Math.min(1,compression);
+    for(const p of layout){
+      p.restX=p.x;p.restY=p.y;p.attraction=pull;p.targetX=targetX;p.targetY=targetY;
+      if(pull>.0001){p.x+=(targetX-p.x)*pull;p.y+=(targetY-p.y)*pull}
+    }
+    if(pull>.0001){
+      const shellScale=radius*(1+.022*Math.sin(elapsed*.88)-.13*press-squeeze),turn=compression*.63*.8,ct=Math.cos(turn),st=Math.sin(turn),shift=shellScale*.20*compression;
+      const centerX=cx+shift*(origin.x*ct-origin.y*st),centerY=cy+shift*(origin.x*st+origin.y*ct);
+      separate(centerX,centerY,shellScale*(1-.53*compression));
     }
     return layout;
   }
@@ -797,7 +1445,7 @@ function makeParticleGlobe(host,canvas,readout){
     if(key!==labelLayoutKey){
       labelLayoutKey=key;const previousStates=new Map(labelStates);labelStates.clear();const used=[];
       for(const n of metrics){
-        const g=orbitGeometry(rings[n.ring]);let best=null,score=Infinity;
+        const g=orbitGeometry(rings[n.ring],true);let best=null,score=Infinity;
         for(const offset of [0,.28,-.28,.57,-.57,.86,-.86,1.14,-1.14,1.42,-1.42,1.72,-1.72,2.1,-2.1]){
           const p=orbitPoint(g,n.phase+offset);
           const box={x:clamp(p.x-n.w/2,2,width-n.w-2),y:clamp(p.y-n.h/2,2,height-n.h-2),w:n.w,h:n.h};
@@ -811,13 +1459,20 @@ function makeParticleGlobe(host,canvas,readout){
     }
     // Preserve each label's orbital coordinate; project it into the shared
     // camera every frame, then gently separate overlapping upright chips.
-    const entries=metrics.map(n=>({n,state:labelStates.get(n.name)})).filter(e=>e.state);
+    const entries=metrics.map(n=>({n,state:labelStates.get(n.name)})).filter(e=>e.state),field=orbitGeometry(rings[0]);
     for(const {n,state} of entries){
-      const p=orbitPoint(orbitGeometry(rings[n.ring]),state.phase);
-      state.ax=clamp(p.x-n.w/2,2,width-n.w-2);state.ay=clamp(p.y-n.h/2,2,height-n.h-2);
+      const p=orbitPoint(orbitGeometry(rings[n.ring]),state.phase),rest=orbitPoint(orbitGeometry(rings[n.ring],true),state.phase);
+      const nextAx=clamp(p.x-n.w/2,2,width-n.w-2),nextAy=clamp(p.y-n.h/2,2,height-n.h-2);
+      // Transport the existing label with its real orbital anchor. In
+      // particular, labels must not remain at the Sun when the globe returns.
+      if(Number.isFinite(state.ax)&&Number.isFinite(state.ay)){
+        state.x=clamp(state.x+nextAx-state.ax,2,width-n.w-2);
+        state.y=clamp(state.y+nextAy-state.ay,2,height-n.h-2);
+      }
+      state.ax=nextAx;state.ay=nextAy;state.restAx=clamp(rest.x-n.w/2,2,width-n.w-2);state.restAy=clamp(rest.y-n.h/2,2,height-n.h-2);
     }
     const targets=entries.map(({n,state})=>{
-      const dx=state.ax+n.w/2-cx,dy=state.ay+n.h/2-cy,length=Math.max(1,Math.hypot(dx,dy)),ux=dx/length,uy=dy/length;
+      const dx=state.ax+n.w/2-field.cx,dy=state.ay+n.h/2-field.cy,length=Math.max(1,Math.hypot(dx,dy)),ux=dx/length,uy=dy/length;
       let proximity=0;
       for(const s of satHits){
         const dist=Math.hypot(clamp(s.x,state.ax,state.ax+n.w)-s.x,clamp(s.y,state.ay,state.ay+n.h)-s.y);
@@ -828,37 +1483,90 @@ function makeParticleGlobe(host,canvas,readout){
       const drift=Math.sin(elapsed*.42+n.ring+n.phase)*1.25,deflect=Math.min(width<300?5:9,(width<300?5:9)*proximity);
       return {n,state,x:clamp(state.ax+ux*deflect-uy*drift,2,width-n.w-2),y:clamp(state.ay+uy*deflect+ux*drift,2,height-n.h-2),w:n.w,h:n.h};
     });
-    for(let pass=0;pass<6;pass++){
-      for(let i=0;i<targets.length;i++)for(let j=i+1;j<targets.length;j++){
-        const a=targets[i],b=targets[j],dx=b.x+b.w/2-a.x-a.w/2,dy=b.y+b.h/2-a.y-a.h/2;
-        const ox=(a.w+b.w)/2+5-Math.abs(dx),oy=(a.h+b.h)/2+5-Math.abs(dy);
-        if(ox<=0||oy<=0)continue;
-        if(ox<oy){const d=(dx>=0?1:-1)*ox/2;a.x-=d;b.x+=d}else{const d=(dy>=0?1:-1)*oy/2;a.y-=d;b.y+=d}
+    function separateChips(boxes){
+      const constrain=b=>{b.x=clamp(b.x,2,width-b.w-2);b.y=clamp(b.y,2,height-b.h-2)};
+      // Resolve all chips together rather than rejecting each individual move.
+      // Rejection can deadlock two already overlapping labels at the old center.
+      for(let pass=0;pass<12;pass++){
+        let collision=false;
+        for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+          const a=boxes[i],b=boxes[j],dx=b.x+b.w/2-a.x-a.w/2,dy=b.y+b.h/2-a.y-a.h/2;
+          const ox=(a.w+b.w)/2+4-Math.abs(dx),oy=(a.h+b.h)/2+4-Math.abs(dy);
+          if(ox<=0||oy<=0)continue;
+          collision=true;
+          if(ox<oy){const d=(dx>=0?1:-1)*ox/2;a.x-=d;b.x+=d}else{const d=(dy>=0?1:-1)*oy/2;a.y-=d;b.y+=d}
+        }
+        for(const b of boxes)constrain(b);if(!collision)break;
       }
-      for(const t of targets){t.x=clamp(t.x,2,width-t.w-2);t.y=clamp(t.y,2,height-t.h-2)}
+      // At an edge, clamping can leave a residual overlap. Find the closest
+      // available position in a deterministic local search; every chip has a slot.
+      const placed=[];
+      for(const b of boxes){
+        if(placed.some(p=>overlaps(b,p,2))){
+          const originX=b.x,originY=b.y;let best=null;
+          for(let radius=6;radius<=Math.max(width,height)+6&&!best;radius+=6){
+            for(let j=0;j<16;j++){
+              const a=j*pi2/16,c={x:originX+Math.cos(a)*radius,y:originY+Math.sin(a)*radius,w:b.w,h:b.h};constrain(c);
+              if(!placed.some(p=>overlaps(c,p,3))){best=c;break}
+            }
+          }
+          if(best){b.x=best.x;b.y=best.y}
+        }
+        placed.push(b);
+      }
     }
-    for(const {n,state,x:targetX,y:targetY} of targets){
-      const follow=1-Math.exp(-dt*8),vx=targetX-state.x,vy=targetY-state.y;
-      const step=Math.min(2.4,dt*86),distance=Math.hypot(vx,vy),blend=distance>0?Math.min(follow,step/distance):0;
-      const nextX=state.x+vx*blend,nextY=state.y+vy*blend;
-      const proposed={x:nextX,y:nextY,w:n.w,h:n.h};
-      if(!entries.some(other=>other.state!==state&&overlaps(proposed,other.state,1))){state.x=nextX;state.y=nextY}
+    separateChips(targets);
+    const moving=targets.map(({n,state,x:targetX,y:targetY})=>{
+      const deforming=field.pull>.001||effects.has('gravity'),follow=1-Math.exp(-dt*(deforming?17:8)),vx=targetX-state.x,vy=targetY-state.y;
+      const step=Math.min(deforming?7.2:2.4,dt*(deforming?255:86)),distance=Math.hypot(vx,vy),blend=solarGravity.amount>.8?1:distance>0?Math.min(follow,step/distance):0;
+      return {n,state,x:state.x+vx*blend,y:state.y+vy*blend,w:n.w,h:n.h};
+    });
+    separateChips(moving);
+    for(const {n,state,x,y} of moving){
+      state.x=x;state.y=y;
       const box={x:state.x,y:state.y,w:n.w,h:n.h};
       const active=hoverKey==='ring'+n.ring||effects.has('orbit:'+n.ring),color=rings[n.ring].tone;
+      const chipScale=1-solarGravity.amount*(compact?.64:.53),chipOpacity=1-solarGravity.amount*.97;
+      ctx.save();ctx.globalAlpha=chipOpacity;ctx.translate(box.x+n.w/2,box.y+n.h/2);ctx.scale(chipScale,chipScale);ctx.translate(-box.x-n.w/2,-box.y-n.h/2);
       ctx.lineWidth=.85;ctx.strokeStyle=tone(color,active?.8:.34);
       ctx.beginPath();ctx.roundRect(box.x,box.y,n.w,n.h,7);ctx.fillStyle=paletteLight?(active?'#f4e3d0':'#fff9f1'):(active?'#493a2e':'#302822');ctx.fill();ctx.stroke();
       ctx.fillStyle=tone(color,.95);ctx.beginPath();ctx.arc(box.x+7,box.y+n.h/2,2,0,pi2);ctx.fill();
       ctx.fillStyle=paletteLight?'#43342c':'#f1e2d5';ctx.fillText(n.name,box.x+12,box.y+n.h/2+.3);
-      noteHits.push({...box,ring:n.ring,name:n.name,anchorX:state.ax,anchorY:state.ay});
+      ctx.restore();
+      noteHits.push({x:box.x+n.w*(1-chipScale)/2,y:box.y+n.h*(1-chipScale)/2,w:n.w*chipScale,h:n.h*chipScale,ring:n.ring,name:n.name,anchorX:state.ax,anchorY:state.ay,restAnchorX:state.restAx,restAnchorY:state.restAy,pull:field.pull,targetX:field.targetX,targetY:field.targetY});
     }
     ctx.restore();
   }
 
+  function updateSolarGravity(){
+    const shift=sceneShift(),restX=width/2+shift,restY=height/2,starX=width*.14+shift,starY=height*.15,dx=starX-restX,dy=starY-restY,len=Math.max(1,Math.hypot(dx,dy));
+    const action=effects.get('gravity'),amount=clamp(motionAllowed()&&action?effectEnvelope(action):Number(solarFocused),0,1);
+    // The distant globe follows its own tilted ellipse. Its local moons, core,
+    // rings and labels all share cx/cy, including when it comes back from orbit.
+    const rotation=Math.atan2(dy,dx),major=len,phase=mainOrbitPhase;
+    const margin=Math.min(26,baseRadius*.18),fitX=Math.sqrt(Math.max(1,(Math.min(restX,width-restX)-margin)**2-dx*dx))/Math.max(.01,Math.abs(Math.sin(rotation))),fitY=Math.sqrt(Math.max(1,(restY-margin)**2-dy*dy))/Math.max(.01,Math.abs(Math.cos(rotation)));
+    const minor=Math.min(len*.62,fitX,fitY);
+    const u=Math.cos(phase)*major,v=Math.sin(phase)*minor,worldX=u*Math.cos(rotation)-v*Math.sin(rotation),worldY=u*Math.sin(rotation)+v*Math.cos(rotation);
+    const returning=action&&action.targetAmount===0,arc=Math.sin(Math.PI*amount)*Math.min(width*.10,height*.15)*(returning?-1:1);
+    const ax=-dy/len*arc,ay=dx/len*arc;
+    const sunSize=Math.max(8,Math.min(16,baseRadius*.128))+(baseRadius*.82-Math.max(8,Math.min(16,baseRadius*.128)))*smooth(amount);
+    const burst=Math.min(1.13,effectEnvelope(effects.get('sun-burst'))),crush=Math.min(1,effectEnvelope(effects.get('sun-crush'))),origin=effectOrigin(effects.get('sun-crush'));
+    const field={burst,crush,bodyX:sunSize*.19*crush*origin.x,bodyY:sunSize*.19*crush*origin.y,orbitX:0,orbitY:0,orbitScale:1+amount*.13*burst};
+    const x=worldX*amount*field.orbitScale+ax+field.orbitX,y=worldY*amount*field.orbitScale+ay+field.orbitY;
+    const mini=Math.min(baseRadius*.32,width*.14*.53,starY*.54)/3;
+    radius=baseRadius+(mini-baseRadius)*smooth(amount);
+    cx=restX+x;cy=restY+y;
+    const sunX=starX-dx*amount-ax,sunY=starY-dy*amount-ay;
+    // In globe mode, draw the same orbit passing through the foreground globe.
+    // While zooming the trail moves with the solar camera, then becomes exact.
+    const mainOrbit={cx:sunX+field.orbitX,cy:sunY+field.orbitY,rx:major*field.orbitScale,ry:minor*field.orbitScale,rotation,phase:amount>.5?phase:Math.PI,bodyX:cx,bodyY:cy};
+    solarGravity={x,y,amount,idle:0,homeX:restX,homeY:restY,shift,focused:solarFocused,transitioning:!!action,sunX,sunY,mainOrbit,field};
+  }
   function draw(){
     if(disposed||width<2||height<2)return;
-    const begin=performance.now();colorPalette();ctx.clearRect(0,0,width,height);
+    const begin=performance.now();colorPalette();updateSolarGravity();ctx.clearRect(0,0,width,height);
     satHits.length=0;noteHits.length=0;
-    const layout=satelliteLayout();orbitStroke(false);satellites(false,layout);drawSphere();orbitStroke(true);satellites(true,layout);labels();
+    const layout=satelliteLayout();drawCelestialSky();drawSeasonAtmosphere();orbitStroke(false);satellites(false,layout);drawCore();drawSphere();orbitStroke(true);satellites(true,layout);labels();
     frames++;const duration=performance.now()-begin;drawSamples[sampleCount++%drawSamples.length]=duration;drawAverage=drawAverage*.88+duration*.12;
   }
   function stop(){if(raf)cancelAnimationFrame(raf);raf=0;lastTime=0;lastDrawStamp=0}
@@ -867,9 +1575,12 @@ function makeParticleGlobe(host,canvas,readout){
     raf=0;if(!allowed())return;
     if(lastTime)intervalSamples[intervalCount++%intervalSamples.length]=ts-lastTime;
     const dt=lastTime?Math.min(.065,(ts-lastTime)/1000):1/60;lastTime=ts;elapsed+=dt;
+    if(solarFocused&&!effects.has('gravity')&&activePointer===null&&performance.now()-lastPlanetTap>430)mainOrbitPhase=(mainOrbitPhase+dt*.085)%pi2;
+    if(scene.worldEnd&&!worldEndScenePlayed){worldEndScenePlayed=true;solarBurstStart=elapsed}
+    if(solarBurstStart!==null&&!solarBlastSent&&elapsed-solarBurstStart>.92){solarBlastSent=true;const oldX=tx,oldY=ty;tx=ty=0;if(!effects.has('burst'))activate('burst');tx=oldX;ty=oldY}
     const follow=1-Math.exp(-dt*6),releaseFollow=1-Math.exp(-dt*9);
-    px+=(tx-px)*follow;py+=(ty-py)*follow;hover+=(hoverTarget-hover)*follow;press+=(pressTarget-press)*releaseFollow;
-    const planetHeld=activePointer!==null&&!gesture?.hit.s&&!gesture?.hit.n;
+    px+=(tx-px)*follow;py+=(ty-py)*follow;hover+=(hoverTarget-hover)*follow;press+=(pressTarget-press)*releaseFollow;sunPress+=(sunPressTarget-sunPress)*releaseFollow;
+    const planetHeld=activePointer!==null&&!gesture?.hit.s&&!gesture?.hit.n&&!gesture?.hit.sun;
     if(!planetHeld){
       targetYaw+=dt*(.115+spinYaw);orbitTurnTarget+=dt*spinYaw;targetPitch=clamp(targetPitch+dt*spinPitch,-1.43,1.43);
       spinYaw*=Math.exp(-dt*3.1);spinPitch*=Math.exp(-dt*3.7);
@@ -889,13 +1600,14 @@ function makeParticleGlobe(host,canvas,readout){
     squeeze+=(squeezeTarget-squeeze)*(1-Math.exp(-dt*10));
     const minimum=studioRenderingBusy||drawAverage>9?42:innerWidth<=760?31:(hoverTarget>.03||pressTarget>.01||effects.size||Math.abs(spinYaw)+Math.abs(spinPitch)>.08||gesture?.dragged?0:31);
     if(!lastDrawStamp||ts-lastDrawStamp>=minimum){lastDrawStamp=ts;draw()}
+    if(ts-lastSceneSave>=1500){lastSceneSave=ts;persistScene()}
     if(allowed())raf=requestAnimationFrame(frame);
   }
 
   function refresh(){
-    if(disposed)return;const resized=size();colorPalette();
+    if(disposed)return;scene=planetCalendar();const resized=size();colorPalette();
     if(!allowed()){
-      stop();if(!motionAllowed()){effect=null;effects.clear();shockwaves.length=0;squeeze=0;spinYaw=spinPitch=0;hover=hoverTarget=0;press=pressTarget=0;pulseAge=3;hoverKey='';syncReadout();if(host.isConnected&&width>0&&height>0&&document.visibilityState==='visible')draw()}
+      stop();if(!motionAllowed()){effect=null;effects.clear();lastPlanetTap=-Infinity;shockwaves.length=0;squeeze=0;spinYaw=spinPitch=0;hover=hoverTarget=0;press=pressTarget=0;sunPress=sunPressTarget=0;pulseAge=3;hoverKey='';syncReadout();if(host.isConnected&&width>0&&height>0&&document.visibilityState==='visible')draw()}
       return;
     }
     if(resized||!raf)draw();start();
@@ -904,31 +1616,49 @@ function makeParticleGlobe(host,canvas,readout){
     const r=host.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
     tx=clamp((x-cx)/radius,-2,2);ty=clamp((y-cy)/radius,-2,2);
     hoverTarget=clamp(1.25-Math.hypot(tx,ty)*.37,0,1);
-    const distance=Math.hypot(tx,ty);
-    const n=distance>.58?noteHits.find(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h):null;
-    const s=distance>.65?satHits.find(b=>Math.hypot(x-b.x,y-b.y)<=b.r):null;
-    if(n||s||gesture?.hit.s||gesture?.hit.n)hoverTarget=0;
-    hoverKey=n?'ring'+n.ring:s?'rock'+s.index:distance<.58?'core':distance<1.17?'rim':'space';
+    const distance=Math.hypot(tx,ty),planet=solarFocused&&Math.hypot(x-cx,y-cy)<=Math.max(20,radius*1.12),sunBody=celestialState.sun,sun=!planet&&distance>1.05&&!!sunBody&&Math.hypot(x-sunBody.x,y-sunBody.y)<=Math.max(17,Math.max(sunBody.r,sunBody.baseR||0)*1.18);
+    const n=!planet&&!sun&&distance>(solarFocused?1.12:.58)?noteHits.find(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h):null;
+    const s=!planet&&!sun&&distance>(solarFocused?1.12:.65)?satHits.find(b=>Math.hypot(x-b.x,y-b.y)<=b.r):null;
+    if(sun||n||s||gesture?.hit.s||gesture?.hit.n||gesture?.hit.sun)hoverTarget=0;
+    hoverKey=sun?'sun':planet?'core':n?'ring'+n.ring:s?'rock'+s.index:distance<.58?'core':distance<1.17?'rim':'space';
     host.dataset.zone=hoverKey;
-    return {x,y,n,s,distance};
+    const sunDx=sunBody?clamp((x-sunBody.x)/Math.max(1,sunBody.baseR||sunBody.r),-1.3,1.3):0,sunDy=sunBody?clamp((y-sunBody.y)/Math.max(1,sunBody.baseR||sunBody.r),-1.3,1.3):0;
+    return {x,y,n,s,sun,planet,distance,sunDx,sunDy,sunDistance:Math.hypot(sunDx,sunDy)};
   }
   function activate(kind,extra={}){
     pulseX=tx;pulseY=ty;pulseAge=0;
     const key=kind==='rock'?'rock:'+extra.index:kind==='orbit'?'orbit:'+extra.ring:kind;
-    const prior=effects.get(key),amount=effectEnvelope(prior),origin=prior?effectOrigin(prior):{x:tx,y:ty};
+    const prior=effects.get(key),amount=kind==='gravity'?solarGravity.amount:effectEnvelope(prior),origin=prior?effectOrigin(prior):{x:tx,y:ty};
     // Start from the deformation that is already on screen. Every new tap reinforces
     // it and creates a fresh expanding ring, without rewinding the particle positions.
-    effect={kind,key,serial:++effectSerial,age:0,duration:kind==='burst'?2.55:kind==='crush'?1.85:kind==='rock'?1.9:1.6,startAmount:amount,peak:Math.min(1.13,1+amount*.16),fromX:origin.x,fromY:origin.y,x:tx,y:ty,...extra};
+    effect={kind,key,serial:++effectSerial,age:0,duration:kind==='burst'||kind==='sun-burst'?2.55:kind==='crush'||kind==='sun-crush'?1.85:kind==='rock'?1.9:kind==='gravity'?1.85:1.6,startAmount:amount,peak:Math.min(1.13,1+amount*.16),fromX:origin.x,fromY:origin.y,x:tx,y:ty,...extra};
     effects.set(key,effect);
-    if(kind!=='rock'){
+    if(kind!=='rock'&&kind!=='gravity'&&!kind.startsWith('sun-')){
       if(shockwaves.length>=10)shockwaves.shift();
       shockwaves.push({x:tx,y:ty,age:0,tone:extra.tone??0});
     }
     syncReadout();draw();
   }
+  function activateSun(kind,hit={sunDx:0,sunDy:0}){
+    const prior=effects.get(kind),origin=prior?effectOrigin(prior):{x:hit.sunDx,y:hit.sunDy};
+    activate(kind,{x:hit.sunDx,y:hit.sunDy,fromX:origin.x,fromY:origin.y,tone:1});
+  }
+  function focusSolar(next){
+    if(solarFocused===next)return;
+    // Ignore further requests during a transition, so the two arcs cannot jump.
+    if(effects.has('gravity'))return;
+    solarFocused=next;lastPlanetTap=-Infinity;if(next)mainOrbitPhase=0;
+    persistScene();activate('gravity',{tone:1,targetAmount:Number(next)});
+  }
   const move=e=>{
     if(!allowed())return;const p=locate(e);
     if(gesture&&activePointer===e.pointerId){
+      if(gesture.hit.sun){
+        if(solarFocused&&!effects.has('gravity')&&(gesture.dragged||Math.hypot(p.x-gesture.x,p.y-gesture.y)>5)){
+          gesture.dragged=true;sunTurn+=(p.x-gesture.lastX+(p.y-gesture.lastY)*.40)*Math.PI/Math.max(40,(celestialState.sun?.baseR||50)*2.5);sunPressTarget=0;
+        }
+        gesture.lastX=p.x;gesture.lastY=p.y;hoverTarget=0;hoverKey='sun';host.dataset.zone='sun';return
+      }
       const now=performance.now();
       let dx=p.x-gesture.lastX,dy=p.y-gesture.lastY;
       if(!gesture.dragged&&Math.hypot(p.x-gesture.x,p.y-gesture.y)>5){
@@ -952,7 +1682,7 @@ function makeParticleGlobe(host,canvas,readout){
     }
   };
   function clearPointer(){
-    const pointer=activePointer;activePointer=null;gesture=null;pressTarget=0;
+    const pointer=activePointer;activePointer=null;gesture=null;pressTarget=0;sunPressTarget=0;
     if(pointer!==null&&host.hasPointerCapture?.(pointer)){try{host.releasePointerCapture(pointer)}catch{}}
   }
   const cancel=()=>{
@@ -963,7 +1693,8 @@ function makeParticleGlobe(host,canvas,readout){
     if(!allowed()||(e.pointerType==='mouse'&&e.button!==0)||activePointer!==null)return;
     const p=locate(e);activePointer=e.pointerId;const now=performance.now();
     gesture={x:p.x,y:p.y,lastX:p.x,lastY:p.y,lastTime:now,lastMove:now,vy:0,vp:0,dragged:false,hit:p};
-    if(!p.s&&!p.n){spinYaw=spinPitch=0;pressTarget=p.distance<1.2?.42:.16}else pressTarget=0;
+    if(!p.s&&!p.n&&!p.sun){spinYaw=spinPitch=0;pressTarget=p.distance<1.2?.42:.16}else pressTarget=0;
+    if(p.sun&&solarFocused&&!effects.has('gravity'))sunPressTarget=.42;
     try{host.setPointerCapture(e.pointerId)}catch{}
   };
   const up=e=>{
@@ -971,13 +1702,21 @@ function makeParticleGlobe(host,canvas,readout){
     // Some pointer providers coalesce the last move into pointerup.
     if(g&&!g.dragged&&Math.hypot(p.x-g.x,p.y-g.y)>5){move(e)}
     const dragged=g?.dragged;
-    if(dragged&&!g.hit.s&&!g.hit.n&&performance.now()-g.lastMove<150){spinYaw=g.vy*.58;spinPitch=g.vp*.48}
+    if(dragged&&!g.hit.s&&!g.hit.n&&!g.hit.sun&&performance.now()-g.lastMove<150){spinYaw=g.vy*.58;spinPitch=g.vp*.48}
     clearPointer();
-    if(allowed()&&!dragged){
+    if(allowed()&&g?.hit.sun){
+      if(!dragged&&!solarFocused)focusSolar(true);
+      else if(!dragged&&solarFocused&&!effects.has('gravity'))activateSun(g.hit.sunDistance<.62?'sun-burst':'sun-crush',g.hit);
+      lastPlanetTap=-Infinity;
+    }
+    else if(allowed()&&!dragged){
       const hit=g?.hit||p;
+      const planetTap=solarFocused&&!effects.has('gravity')&&hit.planet&&!hit.sun&&!hit.n&&!hit.s;
+      if(planetTap&&performance.now()-lastPlanetTap<430){focusSolar(false);return}
+      lastPlanetTap=planetTap?performance.now():-Infinity;
       if(hit.n)activate('orbit',{ring:hit.n.ring,tone:rings[hit.n.ring].tone});
       else if(hit.s)activate('rock',{index:hit.s.index,tone:satelliteDefs[hit.s.index].tone});
-      else if(hit.distance<.65)activate('burst');
+      else if(hit.planet||hit.distance<.65)activate('burst');
       else if(hit.distance<1.22)activate('crush',{tone:2});
       else activate('orbit',{ring:0,tone:1});
     }
@@ -986,7 +1725,8 @@ function makeParticleGlobe(host,canvas,readout){
   const lost=e=>{if(activePointer===e.pointerId)cancel()};
   const keydown=e=>{
     if(!allowed())return;
-    if(e.key===' '||e.key==='Enter'){e.preventDefault();if(e.repeat)return;tx=ty=0;activate(e.key===' '?'burst':'crush');return}
+    if(e.code==='KeyG'){e.preventDefault();if(!e.repeat)focusSolar(!solarFocused);return}
+    if(e.key===' '||e.key==='Enter'){e.preventDefault();if(e.repeat)return;tx=ty=0;if(solarFocused&&!effects.has('gravity'))activateSun(e.key===' '?'sun-burst':'sun-crush',{sunDx:e.key===' '?0:.85,sunDy:0});else activate(e.key===' '?'burst':'crush');return}
     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();spinYaw=spinPitch=0;if(e.key==='ArrowLeft'){targetYaw-=.22;orbitTurnTarget-=.22}if(e.key==='ArrowRight'){targetYaw+=.22;orbitTurnTarget+=.22}if(e.key==='ArrowUp')targetPitch=clamp(targetPitch-.17,-1.43,1.43);if(e.key==='ArrowDown')targetPitch=clamp(targetPitch+.17,-1.43,1.43)}
   };
   const listeners=[['pointerenter',move],['pointermove',move],['pointerleave',leave],['pointerdown',down],['pointerup',up],['pointercancel',cancel],['lostpointercapture',lost],['keydown',keydown],['blur',cancel]];
@@ -997,14 +1737,102 @@ function makeParticleGlobe(host,canvas,readout){
   if(intersection)intersection.observe(host);else visible=true;
   const observer=new MutationObserver(()=>{colorPalette();if(allowed()&&raf)draw();refresh()});
   observer.observe(document.documentElement,{attributes:true,attributeFilter:['class','data-resolved-theme','data-motion']});
-  document.addEventListener('visibilitychange',refresh);window.addEventListener('resize',refresh,{passive:true});reducedMotion.addEventListener('change',refresh);
+  const onSceneVisibility=()=>{if(document.visibilityState==='hidden')persistScene();refresh()};
+  document.addEventListener('visibilitychange',onSceneVisibility);window.addEventListener('pagehide',persistScene);window.addEventListener('resize',refresh,{passive:true});window.addEventListener('studio-calendar-change',refresh);reducedMotion.addEventListener('change',refresh);
+  const sceneClock=setInterval(()=>{const next=planetCalendar();if(next.theme!==scene.theme||next.season!==scene.season){scene=next;refresh()}},30000);
   queueMicrotask(refresh);
   return {
-    dispose(){if(disposed)return;disposed=true;clearPointer();stop();effects.clear();shockwaves.length=0;labelStates.clear();resizeObserver?.disconnect();intersection?.disconnect();observer.disconnect();document.removeEventListener('visibilitychange',refresh);window.removeEventListener('resize',refresh);reducedMotion.removeEventListener('change',refresh);for(const [event,callback] of listeners)host.removeEventListener(event,callback);for(const b of buckets)b.length=0;for(const b of glows)b.length=0;},
-    snapshot(){return {running:Boolean(raf),visible,disposed,frames,points:points.length/4,palette:paletteLight?'light':'dark',yaw,pitch,press,hover,pulseAge,width,height,dpr,radius,drawAverage,drawSamples:Array.from(drawSamples.slice(0,Math.min(sampleCount,drawSamples.length))),intervalSamples:Array.from(intervalSamples.slice(0,Math.min(intervalCount,intervalSamples.length))),busy:studioRenderingBusy,orbits:4,orbitTurn,orbitPitch,orbitGeometry:rings.map(r=>orbitGeometry(r)),satellites:satHits.map(s=>({...s,turnYaw:satelliteDefs[s.index].turnYaw,turnPitch:satelliteDefs[s.index].turnPitch})), labels:noteHits.map(n=>({...n})),effect:effect?{...effect,amount:effectEnvelope(effect)}:null,activeEffects:[...effects.values()].map(e=>({...e,amount:effectEnvelope(e)})),shockwaveCount:shockwaves.length,squeeze,spinYaw,spinPitch,targetYaw,targetPitch,dragging:Boolean(gesture?.dragged),hoverKey}}
+    dispose(){if(disposed)return;persistScene();disposed=true;clearInterval(sceneClock);clearPointer();stop();effects.clear();shockwaves.length=0;labelStates.clear();resizeObserver?.disconnect();intersection?.disconnect();observer.disconnect();document.removeEventListener('visibilitychange',onSceneVisibility);window.removeEventListener('pagehide',persistScene);window.removeEventListener('resize',refresh);window.removeEventListener('studio-calendar-change',refresh);reducedMotion.removeEventListener('change',refresh);for(const [event,callback] of listeners)host.removeEventListener(event,callback);for(const b of buckets)b.length=0;for(const b of glows)b.length=0;},
+    snapshot(){return {running:Boolean(raf),visible,disposed,frames,points:points.length/4,palette:paletteLight?'light':'dark',season:scene.season,event:scene.event,theme:scene.theme,blendingPalette:!!paletteTransition,gravity:{...solarGravity},celestials:{...celestialState,planets:celestialState.planets.map(p=>({...p}))},core:{radius:coreRadius,scale:coreScale,x:coreCenterX,y:coreCenterY,points:corePoints.length/4,theme:scene.theme,motifs:coreMotifs},yaw,pitch,press,hover,pulseAge,width,height,dpr,radius,drawAverage,drawSamples:Array.from(drawSamples.slice(0,Math.min(sampleCount,drawSamples.length))),intervalSamples:Array.from(intervalSamples.slice(0,Math.min(intervalCount,intervalSamples.length))),busy:studioRenderingBusy,orbits:4,orbitTurn,orbitPitch,orbitGeometry:rings.map(r=>orbitGeometry(r)),satellites:satHits.map(s=>({...s,turnYaw:satelliteDefs[s.index].turnYaw,turnPitch:satelliteDefs[s.index].turnPitch})), labels:noteHits.map(n=>({...n})),effect:effect?{...effect,amount:effectEnvelope(effect)}:null,activeEffects:[...effects.values()].map(e=>({...e,amount:effectEnvelope(e)})),shockwaveCount:shockwaves.length,squeeze,spinYaw,spinPitch,targetYaw,targetPitch,dragging:Boolean(gesture?.dragged),hoverKey}}
   };
 }
 
+// The New Year is local to the viewing device, not the host. This layer
+// exists only on January 1 and never receives pointer or keyboard input.
+function createNewYearCelebration(){
+  let canvas=null,ctx=null,raf=0,width=0,height=0,dpr=1,previous=0,lastPaint=0,nextBurst=0,opening=0,midnightTimer=0,calendarKey='',frames=0,burstCount=0;
+  const sparks=[],blooms=[],colors=PLANET_SEASONS.newyear;
+  function resize(){
+    if(!canvas)return;const bounds=canvas.getBoundingClientRect();width=Math.round(bounds.width)||innerWidth;height=Math.round(bounds.height)||innerHeight;dpr=Math.min(devicePixelRatio||1,1.5);
+    canvas.width=Math.max(1,Math.round(width*dpr));canvas.height=Math.max(1,Math.round(height*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  function addBurst(){
+    if(sparks.length>220||width<1||height<1)return;
+    const x=width*(.12+Math.random()*.76),y=height*(.12+Math.random()*.59),size=Math.min(width,height),count=width<500?26:42;
+    const colorIndex=Math.floor(Math.random()*8),palette=colors[document.documentElement.classList.contains('light')?'light':'dark'];
+    blooms.push({x,y,age:0,r:size*(.11+Math.random()*.08),rgb:palette[colorIndex]});
+    for(let i=0;i<count;i++){
+      const a=i*Math.PI*2/count+Math.random()*.17,speed=size*(.065+Math.random()*.19),life=1.6+Math.random()*.9;
+      sparks.push({x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,age:0,life,r:.85+Math.random()*1.15,rgb:palette[(colorIndex+(i%6===0?i%8:0))%8]});
+    }
+    burstCount++;
+  }
+  function frame(ts){
+    raf=0;if(!canvas)return;
+    if(document.hidden||!motionAllowed()){sync();return}
+    if(ts-lastPaint<1000/28){raf=requestAnimationFrame(frame);return}
+    const dt=previous?Math.min(.09,(ts-previous)/1000):1/28;previous=lastPaint=ts;
+    if(!nextBurst||ts>=nextBurst){addBurst();nextBurst=ts+(opening>0?(opening--,.28+Math.random()*.25)*1000:1450+Math.random()*1550)}
+    ctx.clearRect(0,0,width,height);
+    for(let i=blooms.length-1;i>=0;i--){
+      const b=blooms[i];b.age+=dt;const t=b.age/1.15;if(t>=1){blooms.splice(i,1);continue}
+      // Short, soft expanding rings make each burst feel dimensional, without a bright flash.
+      const fade=Math.sin(Math.PI*t)*.19;ctx.strokeStyle=seasonalRGB(b.rgb,fade);ctx.lineWidth=1;ctx.beginPath();ctx.arc(b.x,b.y,Math.max(1,b.r*(1-Math.pow(1-t,2))),0,Math.PI*2);ctx.stroke();
+    }
+    for(let i=sparks.length-1;i>=0;i--){
+      const p=sparks[i];p.age+=dt;if(p.age>=p.life){sparks.splice(i,1);continue}
+      const ox=p.x,oy=p.y,drag=Math.exp(-dt*.54);p.vx*=drag;p.vy=p.vy*drag+height*.043*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+      const t=p.age/p.life,alpha=Math.min(1,p.age/.13)*Math.pow(1-t,1.35)*.72;
+      ctx.strokeStyle=seasonalRGB(p.rgb,alpha*.72);ctx.lineWidth=p.r*.9;ctx.beginPath();ctx.moveTo(ox-p.vx*dt*1.6,oy-p.vy*dt*1.6);ctx.lineTo(p.x,p.y);ctx.stroke();
+      ctx.fillStyle=seasonalRGB(p.rgb,alpha);ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+    }
+    frames++;raf=requestAnimationFrame(frame);
+  }
+  function stop(){
+    if(raf)cancelAnimationFrame(raf);raf=0;canvas?.remove();canvas=ctx=null;sparks.length=0;blooms.length=0;previous=lastPaint=nextBurst=opening=0;
+  }
+  function scheduleMidnight(){
+    clearTimeout(midnightTimer);const now=new Date(),next=new Date(now.getTime());next.setHours(24,0,0,0);
+    midnightTimer=setTimeout(()=>{sync();scheduleMidnight()},Math.max(100,Math.min(26*3600000,next-now+35)));
+  }
+  function sync(){
+    const local=new Date(),key=local.getFullYear()+'-'+local.getMonth()+'-'+local.getDate(),today=planetCalendar(local);
+    if(key!==calendarKey){calendarKey=key;window.dispatchEvent(new Event('studio-calendar-change'));scheduleMidnight()}
+    if(!today.globalFireworks||document.hidden||!motionAllowed()){stop();return}
+    if(canvas)return;
+    canvas=element('canvas',undefined,'studio-newyear-fireworks');canvas.setAttribute('aria-hidden','true');canvas.dataset.calendar='january-1';ctx=canvas.getContext('2d',{alpha:true});if(!ctx){canvas=null;return}
+    document.body.append(canvas);resize();opening=7;raf=requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange',sync);window.addEventListener('resize',resize,{passive:true});reducedMotion.addEventListener('change',sync);window.addEventListener('pageshow',sync);
+  const clock=setInterval(sync,30000);scheduleMidnight();sync();
+  return {sync,snapshot(){return {active:!!canvas,particles:sparks.length,frames,bursts:burstCount,calendarKey}},dispose(){stop();clearInterval(clock);clearTimeout(midnightTimer);document.removeEventListener('visibilitychange',sync);window.removeEventListener('resize',resize);reducedMotion.removeEventListener('change',sync);window.removeEventListener('pageshow',sync)}};
+}
+const newYearCelebration=createNewYearCelebration();
+function createCosmicIntro(){
+  let played=false,canvas=null,ctx=null,raf=0,start=0,w=0,h=0,frames=0,lastPaint=0;
+  const dust=Array.from({length:144},(_,i)=>({a:i*GOLDEN_ANGLE,seed:((i*137+53)%997)/997,tone:i%8}));
+  function resize(){if(!canvas)return;const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,1.5);w=Math.round(r.width)||innerWidth;h=Math.round(r.height)||innerHeight;canvas.width=Math.max(1,Math.round(w*d));canvas.height=Math.max(1,Math.round(h*d));ctx.setTransform(d,0,0,d,0,0)}
+  function stop(){if(raf)cancelAnimationFrame(raf);raf=0;canvas?.remove();canvas=ctx=null;window.removeEventListener('resize',resize)}
+  function frame(ts){
+    raf=0;if(!canvas)return;if(document.hidden||!motionAllowed()){stop();return}
+    if(!start)start=ts;const age=(ts-start)/1000;if(age>=5){stop();return}
+    if(ts-lastPaint<1000/27){raf=requestAnimationFrame(frame);return}lastPaint=ts;frames++;
+    const x=w*.76,y=h*.29,R=Math.min(w,h)*.61,q=Math.max(0,Math.min(1,(age-.72)/4.28)),travel=(1-Math.pow(1-q,2))*R,fade=Math.sin(Math.PI*q)*.62,light=document.documentElement.classList.contains('light'),pal=PLANET_SEASONS['world-end'][light?'light':'dark'];
+    ctx.clearRect(0,0,w,h);const charge=Math.max(0,1-age/.88),glow=ctx.createRadialGradient(x,y,0,x,y,Math.max(1,35+travel*.3));glow.addColorStop(0,seasonalRGB(pal[1],charge*.34+fade*.16));glow.addColorStop(1,seasonalRGB(pal[0],0));ctx.fillStyle=glow;ctx.fillRect(Math.max(0,x-180-travel*.3),Math.max(0,y-180-travel*.3),360+travel*.6,360+travel*.6);
+    if(q>0){for(const p of dust){const r=travel*(.24+p.seed*.76),px=x+Math.cos(p.a)*r,py=y+Math.sin(p.a)*r*.76,tail=Math.max(2,13*(1-q)*p.seed);ctx.strokeStyle=seasonalRGB(pal[p.tone],fade*.70);ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(px-Math.cos(p.a)*tail,py-Math.sin(p.a)*tail);ctx.lineTo(px,py);ctx.stroke();ctx.fillStyle=seasonalRGB(pal[p.tone],fade);ctx.beginPath();ctx.arc(px,py,.55+p.seed*1.1,0,Math.PI*2);ctx.fill()}
+      for(let i=0;i<2;i++){const r=Math.max(.1,travel*(.65+i*.25));ctx.strokeStyle=seasonalRGB(pal[i+1],fade*(.22-i*.06));ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.stroke()}
+    }
+    raf=requestAnimationFrame(frame);
+  }
+  function startIfDue(){
+    if(played||!planetCalendar().worldEnd||document.hidden||!motionAllowed())return false;
+    played=true;canvas=element('canvas',undefined,'studio-cosmic-intro');canvas.setAttribute('aria-hidden','true');canvas.dataset.calendar='december-21';ctx=canvas.getContext('2d',{alpha:true});if(!ctx){canvas=null;return false}
+    document.body.append(canvas);resize();window.addEventListener('resize',resize,{passive:true});raf=requestAnimationFrame(frame);return true;
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(!$('#shell').classList.contains('hidden'))startIfDue()});reducedMotion.addEventListener('change',()=>{if(!motionAllowed())stop()});
+  return {startIfDue,snapshot(){return {played,active:!!canvas,frames}}};
+}
+const cosmicIntro=createCosmicIntro();
 let loginSheen=null;
 function disposeLoginScene(){if(loginSheen){loginSheen.dispose();loginSheen=null}}
 function startLoginScene(){
@@ -1025,7 +1853,7 @@ function startLoginScene(){
 
 async function revealStudio(animate){
   const login=$('#login'),shell=$('#shell'),root=document.documentElement;
-  const switchPage=()=>{const wasBoot=root.dataset.boot==='recovering';disposeLoginScene();login.classList.add('hidden');shell.classList.remove('hidden');render();root.dataset.boot='ready';saveNavigation();restoreNavigationScroll();if(wasBoot&&motionAllowed()&&!document.hidden&&shell.animate){try{shell.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:320,easing:'cubic-bezier(.22,.75,.22,1)'})}catch{}}};
+  const switchPage=()=>{const wasBoot=root.dataset.boot==='recovering';disposeLoginScene();login.classList.add('hidden');shell.classList.remove('hidden');render();root.dataset.boot='ready';saveNavigation();restoreNavigationScroll();cosmicIntro.startIfDue();if(wasBoot&&motionAllowed()&&!document.hidden&&shell.animate){try{shell.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:320,easing:'cubic-bezier(.22,.75,.22,1)'})}catch{}}};
   if(!animate||!motionAllowed()||document.visibilityState==='hidden'||typeof document.startViewTransition!=='function'){switchPage();return}
   cancelThemeTransition();root.classList.add('studio-entering');
   let transition;
@@ -1035,12 +1863,12 @@ async function revealStudio(animate){
 }
 function neuralVisual(){
   const view=element('div',undefined,'neural-visual particle-visual');
-  const host=element('div',undefined,'particle-globe');host.tabIndex=0;host.setAttribute('role','button');host.setAttribute('aria-label','Интерактивная нейронная вселенная. Нажмите центр для разлёта, край для сжатия, спутник для осколков, орбитальную метку для импульса. Перетаскивайте сферу для вращения всей системы или спутник для его отдельного вращения. Клавиатура: пробел — разлёт, Enter — сжатие, стрелки — вращение.');
+  const host=element('div',undefined,'particle-globe');host.tabIndex=0;host.setAttribute('role','button');host.setAttribute('aria-label','Интерактивная нейронная вселенная. Нажмите центр для разлёта, край для сжатия, спутник для осколков, орбитальную метку для импульса, солнце для перехода к нему, дважды нажмите малую планету для возврата. Перетаскивайте сферу для вращения всей системы или спутник для его отдельного вращения. Клавиатура: пробел — разлёт, Enter — сжатие, стрелки — вращение, G — смена вида.');
   const canvas=element('canvas');canvas.className='particle-canvas';canvas.setAttribute('aria-hidden','true');
   host.append(canvas);
   const meta=element('div',undefined,'planet-meta'),status=element('div',undefined,'planet-count');
   status.append(element('span','НЕЙРОННАЯ ВСЕЛЕННАЯ','planet-kicker'));const readout=element('span','1 320 частиц','planet-readout');status.append(readout);
-  const hint=element('div',undefined,'planet-hint'),desktopHint=element('span',undefined,'planet-desktop-hint planet-hint-copy'),touchHint=element('span',undefined,'planet-touch-hint planet-hint-copy');desktopHint.append(element('strong','Перетащи для вращения'),element('small','Центр: разлёт · край: сжатие'));touchHint.append(element('strong','Вращай пальцем'),element('small','Касание — импульс'));hint.append(icon('spark'),desktopHint,touchHint);
+  const hint=element('div',undefined,'planet-hint'),desktopHint=element('span',undefined,'planet-desktop-hint planet-hint-copy'),touchHint=element('span',undefined,'planet-touch-hint planet-hint-copy');desktopHint.append(element('strong','Перетащи для вращения'),element('small','Солнце: переход · дважды по планете: возврат'));touchHint.append(element('strong','Вращай пальцем'),element('small','Солнце: переход · дважды по планете: возврат'));hint.append(icon('spark'),desktopHint,touchHint);
   meta.append(status,hint);view.append(host,meta);
   heroGlobe=makeParticleGlobe(host,canvas,readout);return view;
 }
@@ -1059,77 +1887,56 @@ function dotCard(){
 }
 
 
+function refreshHomeContext(){
+  const panel=workspace.querySelector('.home-context');if(!panel)return;
+  const select=panel.querySelector('.home-model-value'),pref=preferredChatModel(),available=models.filter(m=>m.kind==='chat'&&m.installed),signature=JSON.stringify([pref,available.map(m=>[m.id,m.label]),models.length]);
+  if(select.dataset.modelOptions!==signature){
+    select.dataset.modelOptions=signature;const options=available.map(m=>new Option(m.label,m.id));
+    if(!available.some(m=>m.id===pref)){const name=pref===DEFAULT_CHAT_MODEL?'Qwen Coder · 7B':modelLabel(pref),option=new Option(name+(models.length?' (не установлен)':''),pref);option.disabled=true;options.unshift(option)}
+    select.replaceChildren(...options);select.value=pref;select.disabled=!available.length;
+  }
+  const recent=chatSessions.filter(c=>!c.archived&&projectChatVisible(c)&&(c.messages?.length||c.draft?.trim()||c.pending)).sort((a,b)=>b.updated-a.updated)[0];
+  const resume=panel.querySelector('.home-resume');
+  resume.hidden=!recent;resume.dataset.chatId=recent?.id||'';
+  if(recent){
+    resume.querySelector('.home-resume-title').textContent=recent.title||'Новый чат';
+    resume.querySelector('.home-resume-meta').textContent=recent.pending?'Запрос выполняется':'Продолжить последний диалог';
+  }
+}
+function homeContext(){
+  const panel=element('div',undefined,'home-context'),model=element('label',undefined,'home-model-line'),modelGlyph=element('span',undefined,'home-context-icon'),modelCopy=element('span',undefined,'home-context-copy'),select=element('select',undefined,'home-model-value chat-default-model-select');
+  select.setAttribute('aria-label','Модель по умолчанию для новых чатов');select.title='Изменить модель новых чатов';
+  select.onchange=()=>{if(!models.some(m=>m.kind==='chat'&&m.installed&&m.id===select.value))return;setSetting('studioDefaultChatModel',select.value);refreshHomeContext();toast('Модель новых чатов сохранена.')};
+  modelGlyph.append(icon('models'));modelCopy.append(element('span','Модель новых чатов','home-context-label'),select);const modelArrow=icon('arrow');modelArrow.classList.add('home-model-arrow');model.append(modelGlyph,modelCopy,modelArrow);
+  model.addEventListener('click',event=>{
+    if(select.disabled||event.target===select||select.contains(event.target))return;
+    if(typeof select.showPicker==='function'){try{select.showPicker();event.preventDefault()}catch{select.focus()}}
+  });
+  const resume=element('button',undefined,'ghost home-resume'),resumeGlyph=element('span',undefined,'home-context-icon'),resumeCopy=element('span',undefined,'home-context-copy');
+  resume.type='button';resumeGlyph.append(icon('chat'));resumeCopy.append(element('span','Продолжить последний диалог','home-context-label home-resume-meta'),element('strong','', 'home-resume-title'));resume.append(resumeGlyph,resumeCopy,icon('arrow'));
+  resume.onclick=()=>{const chat=chatSessions.find(c=>c.id===resume.dataset.chatId&&!c.archived);if(!chat){refreshHomeContext();return}activeChatId=chat.id;saveChats();go('chat')};
+  const agent=element('button',undefined,'ghost home-agent-link'),agentGlyph=element('span',undefined,'home-context-icon'),agentCopy=element('span',undefined,'home-context-copy');
+  agent.type='button';agentGlyph.append(icon('agent'));agentCopy.append(element('strong','Перейти к агенту'));agent.append(agentGlyph,agentCopy,icon('arrow'));agent.onclick=()=>go('agent');
+  panel.append(model,resume,agent);return panel;
+}
+// The landing screen is decorative and controls only; leave all content pages
+// (especially chat editors) with normal native selection and clipboard behavior.
+function homeClipboardGuard(event){
+  if(current!=='home'||!document.querySelector('#shell[data-page="home"]'))return;
+  if(event.type==='keydown'&&(!(event.ctrlKey||event.metaKey)||!['a','c'].includes(event.key.toLowerCase())))return;
+  if(event.target?.closest?.('input,textarea,[contenteditable="true"]'))return;
+  event.preventDefault();window.getSelection()?.removeAllRanges();
+}
+document.addEventListener('copy',homeClipboardGuard);
+document.addEventListener('selectstart',homeClipboardGuard);
+document.addEventListener('keydown',homeClipboardGuard);
 function home(id){
   const hero=element('section',undefined,'hero card premium-hero'),intro=element('div',undefined,'hero-intro');
-  intro.append(element('div','STUDIO HOST / ЛОКАЛЬНО','hero-tag'),element('h2','Твои модели. Твой компьютер.'),element('p','Диалоги, код, изображения, голос и видео. Выбери модель или передай задачу в очередь. Файлы и вычисления находятся на компьютере с Studio.'));
+  const title=element('h2',undefined,'home-headline');title.setAttribute('aria-label','Твои модели. Твой компьютер.');title.append(element('span','Твои модели.'),element('span','Твой компьютер.'));intro.append(title,element('p','Чат, код и медиа. Локальные вычисления и файлы остаются на компьютере со Studio.'));
   const heroActions=element('div',undefined,'hero-actions'),start=iconButtonText('Начать диалог','arrow','primary-action'),modelButton=iconButtonText('Каталог моделей','models','ghost');
-  start.onclick=()=>go('chat');modelButton.onclick=()=>go('models');heroActions.append(start,modelButton);
-  const tags=element('div',undefined,'hero-meta');tags.append(element('span','●  STUDIO HOST'),element('span','ЛОКАЛЬНЫЕ МОДЕЛИ'),element('span','ТВОИ ФАЙЛЫ'));
-  intro.append(heroActions,tags);hero.append(intro,neuralVisual());heroSheen=attachHeroSheen(hero);
-  const heading=sectionHeading('ИНСТРУМЕНТЫ','Что будем делать?','Открой нужный инструмент.'),quick=element('div',undefined,'quick-grid');
-  for(const [page,label,title,sub] of [['chat','01','Чат и код','Диалоги, анализ и программирование'],['image','02','Изображения','Генерация и редактирование'],['speech','03','Голос','Русская озвучка и перевод речи в текст'],['files','04','Файлы','Обмен с папками на компьютере с Studio']]){
-    const tile=element('button',undefined,'quick-tile'),top=element('div',undefined,'tile-top'),symbol=element('span',undefined,'tile-icon');symbol.append(icon(page));top.append(symbol,element('span',label,'tile-index'));
-    const bottom=element('div',undefined,'tile-bottom');bottom.append(element('span',sub),icon('arrow'));
-    tile.append(top,element('strong',title),bottom);tile.onclick=()=>go(page);quick.append(tile);
-  }
-  const state=mediaState('home'),layout=element('div',undefined,'assistant-grid'),composer=card('Умный выбор модели','Опишите результат, а Studio подберёт подходящую локальную модель.'),resultCard=card('Результат'),result=element('div',undefined,'result'),selection=element('div','Модель будет выбрана после анализа задачи.','selection-box'),info=element('div',undefined,'notice');
-  composer.classList.add('routing-panel');resultCard.classList.add('result-panel');
-  const prompt=element('textarea');prompt.placeholder='Например: создай изображение или напиши функцию Python для чтения CSV…';prompt.value=state.prompt;
-  const task=element('select');
-  for(const [value,name] of [['auto','Автоматически'],['chat','Общение'],['code','Программирование'],['image','Генерация фото'],['edit','Редактирование фото'],['upscale','Улучшение фото'],['speech','Озвучка'],['transcription','Распознавание речи'],['video','Анимация'],['interpolate','Плавность видео']]){const opt=element('option',name);opt.value=value;task.append(opt);}
-  if([...task.options].some(o=>o.value===state.task))task.value=state.task;
-  const quality=element('select');for(const [v,n] of [['balanced','Быстро и стабильно'],['quality','Приоритет качества']]){const opt=element('option',n);opt.value=v;quality.append(opt);}if([...quality.options].some(o=>o.value===state.quality))quality.value=state.quality;
-  const attach=element('input');attach.type='file';attach.accept='image/png,image/jpeg,image/webp,audio/*,video/*';
-  const missingSource=element('div',undefined,'notice task-resume-source hidden'),missingText=element('span'),withoutSource=element('button','Без исходника','ghost small-button');withoutSource.type='button';missingSource.append(missingText,withoutSource);
-  function missingHomeSource(){return !!state.sourceName&&!mediaFileMemory.has('home')}
-  function sourceWarning(){const missing=missingHomeSource();missingSource.classList.toggle('hidden',!missing);missingText.textContent=missing?'Последний исходник: '+state.sourceName+'. Выберите файл заново или явно продолжите без него. Уже отправленная задача сохранена.':''}
-  withoutSource.onclick=()=>{state.sourceName='';saveMediaState();sourceWarning();updateBusy()};
-  const source=fileSource(attach,20*1024*1024,file=>{if(file){mediaFileMemory.set('home',file);state.sourceName=file.name}else{mediaFileMemory.delete('home');state.sourceName=''}saveMediaState();sourceWarning();updateBusy()});
-  const actions=element('div',undefined,'row'),plan=iconButtonText('Подобрать модель','spark','ghost'),run=iconButtonText('Запустить','arrow',''),stop=element('button','Остановить','danger small-button hidden'),taskMeta=element('div',undefined,'task-resume-meta hidden');
-  let history=null;
-  function updateBusy(){if(history){run.disabled=history.busy()||missingHomeSource();plan.disabled=history.busy()||missingHomeSource()}}
-  async function showTask(job,value,detail){
-    if(renderId!==id||!layout.isConnected)return;
-    if(!job){taskMeta.classList.add('hidden');stop.classList.add('hidden');mediaOutputCleanup(result);result.replaceChildren(element('div','Результат появится здесь','result-empty'));return}
-    const desc=mediaRequestSummary(job,state);taskMeta.classList.remove('hidden');taskMeta.textContent=[displayTime(job.created),jobStateLabel(job),mediaElapsed(job),'ID '+job.id.slice(0,8)].join(' · ');
-    stop.classList.toggle('hidden',!['queued','running'].includes(job.state));if(job.selection)selection.replaceChildren(element('strong',job.selection.label||job.model||''),element('div',job.selection.reason||''));
-    mediaOutputCleanup(result);result.replaceChildren();
-    if(value){
-      const content=element('div');result.append(content);if(desc.prompt)content.append(element('p',desc.prompt.slice(0,600),'task-resume-meta'));const outputContainer=element('div');content.append(outputContainer);
-      try{await output({...value,jobId:job.id},outputContainer);if(content.isConnected&&state.selectedId===job.id&&motionAllowed()&&typeof content.animate==='function')content.animate([{opacity:.55},{opacity:1}],{duration:230,easing:'ease-out'})}catch(e){if(content.isConnected)outputContainer.replaceChildren(element('p','Результат недоступен: '+e.message,'error'))}
-    }else{
-      const empty=element('div',undefined,'result-empty');empty.append(particleBadge(element('span',undefined,'home-particle-symbol'),job.kind||'spark',mediaJobActive(job)),element('strong',mediaJobActive(job)?jobStateLabel(job):job.state==='done'?'Готово':stateLabels[job.state]||'Недоступно'),element('p',detail||job.error||(mediaJobActive(job)?'Задача продолжает выполняться на компьютере с Studio.':'Получаем результат…')));result.append(empty);
-    }
-  }
-  prompt.addEventListener('input',()=>{state.prompt=prompt.value;saveMediaState()});task.addEventListener('change',()=>{state.task=task.value;saveMediaState()});quality.addEventListener('change',()=>{state.quality=quality.value;saveMediaState()});
-  async function submit(execute){
-    const file=source.selected();
-    if(!prompt.value.trim()&&!file){notice(info,'Опишите задачу или выберите файл.',true);return;}
-    if(!history||history.busy()||missingHomeSource())return;
-    state.prompt=prompt.value;state.task=task.value;state.quality=quality.value;state.submitting=true;saveMediaState();history.updateBusy();
-    let sent=false;
-    try{
-      const request={prompt:prompt.value.trim(),task:task.value,quality:quality.value};
-      if(file){Object.assign(request,await filePayload(file));request.sourceName=file.name}
-      const selected=await api('/assistant/route',{method:'POST',body:JSON.stringify(request)});
-      if(layout.isConnected)selection.replaceChildren(element('strong',selected.label),element('div',selected.reason));
-      if(execute){
-        state.pendingToken=crypto.randomUUID();state.pendingAt=Date.now();request.clientRequestId=state.pendingToken;request.historyScope='home';saveMediaState();sent=true;
-        const job=await api('/assistant/jobs',{method:'POST',body:JSON.stringify(request)});
-        if(!mediaJobId(job?.id))throw Error('Сервер не подтвердил идентификатор задачи');
-        history.adopt(job,file?.name||'',request.prompt);if(layout.isConnected)notice(info,'Задача принята. Её статус и результат появятся в истории.');
-      }else if(layout.isConnected)notice(info,selected.needsFile&&!request.file?'Добавьте исходный файл.':'Модель подобрана');
-    }catch(error){if(!sent||(error.status>=400&&error.status<500)){state.pendingToken='';state.pendingAt=0}if(layout.isConnected)notice(info,state.pendingToken?'Не удалось подтвердить отправку. Проверьте очередь перед повтором.':error.message,true)}
-    finally{state.submitting=false;saveMediaState();history.updateBusy();if(layout.isConnected)void history.refresh()}
-  }
-  plan.onclick=()=>void submit(false);run.onclick=()=>void submit(true);stop.onclick=()=>void history.cancel();
-  actions.append(plan,run);const options=element('div',undefined,'row');options.append(field('Тип задачи',task),field('Режим',quality));
-  composer.append(field('Запрос',prompt),options,field('Исходные материалы',source.box),missingSource,selection,actions,info);
-  const empty=element('div',undefined,'result-empty');empty.append(icon('spark'),element('strong','Результат появится здесь'),element('p','Маршрутизация выбирает модель, а генерация выполняется на сервере.'));result.append(empty);resultCard.append(taskMeta,stop,result);
-  const historyRoot=element('div',undefined,'home-task-history');layout.append(composer,resultCard);workspace.append(hero,heading,quick,sectionHeading('02 / АССИСТЕНТ','От идеи к результату'),layout,historyRoot,dotCard());
-  history=createMediaHistory('home',state,id,historyRoot,showTask,updateBusy);
-  const remembered=mediaFileMemory.get('home');if(remembered){try{source.receive([remembered])}catch{mediaFileMemory.delete('home')}}
-  sourceWarning();updateBusy();history.start();
+  start.onclick=()=>{const active=chatSessions.find(c=>c.id===activeChatId&&!c.archived);if(active&&!active.pending&&!active.messages?.length&&!active.draft?.trim()&&!active.attachment&&!active.draftFileNames?.length){go('chat');return}if(newChat())go('chat')};modelButton.onclick=()=>go('models');heroActions.append(start,modelButton);
+  intro.append(heroActions,homeContext());hero.append(intro,neuralVisual());heroSheen=attachHeroSheen(hero);
+  workspace.append(hero);refreshHomeContext();
 }
 
 
@@ -1345,20 +2152,18 @@ function normalizedFile(f){if(!f||typeof f.size!=='number'||typeof f.name!=='str
 function draftFiles(c){return Array.isArray(c.attachments)?c.attachments:c.attachment?[c.attachment]:[]}
 function setDraftFiles(c,files){c.attachments=files;c.attachment=files[0]||null;storeDraftFiles(c,files);}
 function safeAttachmentName(file){const kind=fileKind(file),mime=String(file.type||'');let ext=fileExt(file.name);const extensions=kind==='image'?['png','jpg','jpeg','webp','heic','heif','gif','bmp']:kind==='video'?['mp4','mov','webm']:kind==='audio'?['wav','mp3','ogg','m4a','flac','aac','webm']:['txt','md','csv','json'];if(!extensions.includes(ext)){ext=({'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/heic':'heic','image/heif':'heif','image/gif':'gif','image/bmp':'bmp','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','audio/wav':'wav','audio/x-wav':'wav','audio/mpeg':'mp3','audio/ogg':'ogg','audio/mp4':'m4a','audio/flac':'flac','audio/aac':'aac'})[mime]||'txt'}const stem=String(file.name||kind).replace(/\.[^.]+$/,'').replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/^\.+|\.+$/g,'').trim().slice(0,55)||kind;return 'AI-'+Date.now().toString(36)+'-'+crypto.randomUUID().slice(0,8)+'-'+stem+'.'+ext;}
-function cleanAttachmentRefs(value){if(!Array.isArray(value))return [];return value.slice(0,4).flatMap(r=>{if(!r||!['library','project'].includes(r.storage)||typeof r.name!=='string'||r.name.length>160||/[\\/:*?"<>|\u0000-\u001f]/.test(r.name)||!r.name||r.name.startsWith('.')||!['image','video','audio','text'].includes(r.kind)||!Number.isSafeInteger(r.size)||r.size<1||r.size>100*1024*1024)return [];const base={storage:r.storage,name:r.name,original:String(r.original||r.name).slice(0,160),kind:r.kind,size:r.size};if(r.storage==='library'){if(typeof r.category!=='string'||r.category.length>100||/[\\/:*?"<>|\u0000-\u001f]/.test(r.category)||r.category==='.'||r.category==='..')return [];return [{...base,category:r.category}]};if(typeof r.projectId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(r.projectId)||r.path!=='Attachments/'+r.name)return [];return [{...base,projectId:r.projectId,path:r.path}];})}
+function cleanAttachmentRefs(value){if(!Array.isArray(value))return [];return value.slice(0,4).flatMap(r=>{if(!r||!['library','project','chat'].includes(r.storage)||typeof r.name!=='string'||r.name.length>160||/[\\/:*?"<>|\u0000-\u001f]/.test(r.name)||!r.name||r.name.startsWith('.')||!['image','video','audio','text'].includes(r.kind)||!Number.isSafeInteger(r.size)||r.size<1||r.size>100*1024*1024)return [];const base={storage:r.storage,name:r.name,original:String(r.original||r.name).slice(0,160),kind:r.kind,size:r.size};if(r.storage==='chat'){if(typeof r.chatId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(r.chatId)||typeof r.projectId!=='string'||r.projectId&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.projectId))return [];return [{...base,chatId:r.chatId,projectId:r.projectId}]};if(r.storage==='library'){if(typeof r.category!=='string'||r.category.length>100||/[\\/:*?"<>|\u0000-\u001f]/.test(r.category)||r.category==='.'||r.category==='..')return [];return [{...base,category:r.category}]};if(typeof r.projectId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(r.projectId)||r.path!=='Attachments/'+r.name)return [];return [{...base,projectId:r.projectId,path:r.path}];})}
 async function storeChatAttachment(file,c){
-  const existing=chatAttachmentCache.get(file),project=c.projectId||'';if(existing?.project===project)return existing.ref;
-  const name=safeAttachmentName(file),kind=fileKind(file),options={method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file};let ref;
-  if(project&&kind!=='audio'&&file.size<=20*1024*1024&&!['heic','heif','gif','bmp'].includes(fileExt(name))){
-    const path='Attachments/'+name;const res=await binaryResponse('/projects/upload?project='+encodeURIComponent(project)+'&path='+encodeURIComponent(path),options);const saved=await res.json();if(saved.path!==path||saved.size!==file.size)throw Error('Не удалось подтвердить сохранение файла');
-    ref={storage:'project',projectId:project,path,name,original:file.name,kind,size:file.size};
-  }else{
-    const res=await binaryResponse('/file-library/upload?category=auto&name='+encodeURIComponent(name),options);const saved=await res.json();if(saved.name!==name||saved.size!==file.size)throw Error('Не удалось подтвердить сохранение файла');
-    ref={storage:'library',category:saved.category,name,original:file.name,kind,size:file.size};
-  }
-  chatAttachmentCache.set(file,{project,ref});return ref;
+  const existing=chatAttachmentCache.get(file),project=c.projectId||'',chatId=c.id;if(existing?.project===project&&existing.chatId===chatId)return existing.ref;
+  const name=safeAttachmentName(file),kind=fileKind(file),options={method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file};
+  const query='?chat='+encodeURIComponent(chatId)+'&project='+encodeURIComponent(project)+'&kind='+encodeURIComponent(kind)+'&name='+encodeURIComponent(name);
+  const res=await binaryResponse('/chat-attachments/upload'+query,options);const saved=await res.json();
+  if(saved.name!==name||saved.size!==file.size||saved.chatId!==chatId||saved.storage!=='chat')throw Error('Не удалось подтвердить сохранение файла чата');
+  const ref={storage:'chat',projectId:project,chatId,name,original:file.name,kind,size:file.size};
+  chatAttachmentCache.set(file,{project,chatId,ref});return ref;
 }
-function attachmentURL(r){return r.storage==='project'?'/projects/download?project='+encodeURIComponent(r.projectId)+'&path='+encodeURIComponent(r.path):'/file-library/download?category='+encodeURIComponent(r.category)+'&name='+encodeURIComponent(r.name)}
+function attachmentURL(r){if(r.storage==='chat')return '/chat-attachments/download?chat='+encodeURIComponent(r.chatId)+'&project='+encodeURIComponent(r.projectId||'')+'&kind='+encodeURIComponent(r.kind)+'&name='+encodeURIComponent(r.name);return r.storage==='project'?'/projects/download?project='+encodeURIComponent(r.projectId)+'&path='+encodeURIComponent(r.path):'/file-library/download?category='+encodeURIComponent(r.category)+'&name='+encodeURIComponent(r.name)}
+
 
 let chatPreviewObserver=null,chatPreviewQueue=[],chatPreviewWorkers=0;
 const chatPreviewStates=new Map(),chatDraftPreviewUrls=new Set();
@@ -1435,7 +2240,7 @@ function setupChatAttachmentPreviews(log){
   for(const state of images)chatPreviewObserver.observe(state.stage)
 }
 function attachmentCard(ref){
-  const box=element('div',undefined,'chat-saved-attachment'),info=element('div',undefined,'chat-attachment-info'),title=element('strong',ref.original),meta=element('small',(ref.storage==='project'?'В папке проекта':'В общих файлах')+' · '+readableSize(ref.size));
+  const box=element('div',undefined,'chat-saved-attachment'),info=element('div',undefined,'chat-attachment-info'),title=element('strong',ref.original),meta=element('small',(ref.storage==='chat'?'В папке чата':ref.storage==='project'?'В папке проекта':'В общих файлах')+' · '+readableSize(ref.size));
   info.append(title,meta);box.append(icon(ref.kind==='video'?'video':ref.kind==='image'?'image':'files'),info);
   const actions=element('div',undefined,'chat-attachment-actions'),download=iconButtonText('Скачать','download','ghost small-button');
   download.onclick=async()=>{download.disabled=true;try{const r=await binaryResponse(attachmentURL(ref)),blob=await r.blob();if(blob.size!==ref.size)throw Error('Размер сохранённого файла изменился');downloadBlob(blob,ref.original)}catch(e){toast(e.message,true)}finally{download.disabled=false}};actions.append(download);
@@ -1451,9 +2256,10 @@ function attachmentCard(ref){
 }
 
 function waitMedia(el,event,timeout=12000,signal){signal?.throwIfAborted();return new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);el.removeEventListener(event,ok);el.removeEventListener('error',bad);signal?.removeEventListener('abort',abort)};const ok=()=>{clean();resolve()};const bad=()=>{clean();reject(Error('Не удалось открыть медиафайл'))};const abort=()=>{clean();reject(signal.reason||Error('Отменено'))};el.addEventListener(event,ok,{once:true});el.addEventListener('error',bad,{once:true});signal?.addEventListener('abort',abort,{once:true});timer=setTimeout(()=>{clean();reject(Error('Медиафайл не декодируется в этом браузере'))},timeout)})}
-function drawBounded(source,w,h){if(!w||!h)throw Error('Неверные размеры изображения');const scale=Math.min(1,1152/Math.max(w,h)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(source,0,0,canvas.width,canvas.height);return canvas}
-async function imageFrame(file){const url=URL.createObjectURL(file),img=new Image();try{const loaded=waitMedia(img,'load');img.src=url;await loaded;return drawBounded(img,img.naturalWidth,img.naturalHeight)}finally{URL.revokeObjectURL(url)}}
+function drawBounded(source,w,h,maxEdge=1152){if(!w||!h)throw Error('Неверные размеры изображения');const scale=Math.min(1,maxEdge/Math.max(w,h)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(source,0,0,canvas.width,canvas.height);return canvas}
+async function imageFrame(file){const url=URL.createObjectURL(file),img=new Image();try{const loaded=waitMedia(img,'load');img.src=url;await loaded;return drawBounded(img,img.naturalWidth,img.naturalHeight,1800)}finally{URL.revokeObjectURL(url)}}
 async function videoFrames(file){const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';const url=URL.createObjectURL(new Blob([file],{type:fileMime(file.name)}));try{const loaded=waitMedia(video,'loadeddata',15000);video.src=url;await loaded;if(!Number.isFinite(video.duration)||video.duration<=0)throw Error('Не удалось прочитать длительность видео');const frames=[];for(const fraction of [.2,.8]){const time=Math.min(Math.max(0,video.duration-.01),video.duration*fraction);if(Math.abs(video.currentTime-time)>.01){const ready=waitMedia(video,'seeked',10000);video.currentTime=time;await ready}frames.push({canvas:drawBounded(video,video.videoWidth,video.videoHeight),label:time.toFixed(1)+' с'})}return frames}finally{video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url)}}
+function encodeChatFrame(canvas,quality=.96){for(const q of [quality,.9,.82,.72,.62]){const data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data&&data.length<=6*1024*1024)return data}throw Error('Изображение слишком подробное для модели; отправьте отдельно или обрежьте лишний фон.')}
 async function prepareChatFiles(files,{workflow=false}={}){
   const frames=[],texts=[],notes=[];let textBudget=4800;
   for(const file of files){
@@ -1474,10 +2280,10 @@ async function prepareChatFiles(files,{workflow=false}={}){
     }
   }
   if(!frames.length)return {text:texts.join('\n\n'),images:[],note:notes.join('\n')};
-  if(frames.length===1||(!workflow&&frames.length===2))return {text:texts.join('\n\n'),images:frames.map(f=>f.canvas.toDataURL('image/jpeg',.92).split(',')[1]),note:notes.join('\n')};
+  if(frames.length===1||(!workflow&&frames.length===2))return {text:texts.join('\n\n'),images:frames.map(f=>encodeChatFrame(f.canvas,.96)),note:notes.join('\n')};
   const cols=2,rows=Math.ceil(frames.length/cols),canvas=document.createElement('canvas'),cellW=820,cellH=610;canvas.width=cols*cellW;canvas.height=rows*cellH;const ctx=canvas.getContext('2d');ctx.fillStyle='#f6f4f2';ctx.fillRect(0,0,canvas.width,canvas.height);for(const [i,frame] of frames.entries()){const x=(i%cols)*cellW,y=Math.floor(i/cols)*cellH,w=frame.canvas.width,h=frame.canvas.height,s=Math.min((cellW-16)/w,(cellH-40)/h);ctx.drawImage(frame.canvas,x+(cellW-w*s)/2,y+26+(cellH-32-h*s)/2,w*s,h*s);ctx.fillStyle='#241f29';ctx.font='16px sans-serif';ctx.fillText(String(frame.label).slice(0,60),x+10,y+20)}
   notes.push('Несколько изображений/кадров объединены в подписанный лист для анализа.');
-  return {text:texts.join('\n\n'),images:[canvas.toDataURL('image/jpeg',.92).split(',')[1]],note:notes.join('\n')};
+  return {text:texts.join('\n\n'),images:[encodeChatFrame(canvas,.94)],note:notes.join('\n')};
 }
 async function rehydrateChatAttachments(c,workflow=false){
   const latest=c.messages.findLast(m=>m.role==='user');
@@ -1592,6 +2398,36 @@ async function saveArtifactToProject(projectId,name,blob){
   const res=await binaryResponse('/projects/upload?project='+encodeURIComponent(projectId)+'&path='+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:blob});if(!res.ok){let msg='Ошибка '+res.status;try{msg=(await res.json()).error||msg}catch{}throw Error(msg)}toast('Сохранено в проект: '+name);return res.json();
 }
 function renderChatArtifact(result,box){return output(result,box)}
+function chatMediaCard(file,projectId){
+  const ext=file.split('.').pop().toLowerCase(),labels={wav:'Озвучка',png:'Изображение',mp4:'Видео',txt:'Текстовый файл'},icons={wav:'speech',png:'image',mp4:'video',txt:'files'};
+  const card=element('details',undefined,'studio-media-card studio-chat-media');card.open=true;
+  const summary=element('summary'),hint=element('span','Свернуть','studio-media-toggle');
+  summary.append(icon(icons[ext]||'files'),element('span',labels[ext]||'Результат','studio-media-title'),hint);
+  const box=element('div',undefined,'result studio-media-content');card.append(summary,box);
+  box.append(element('p','Загрузка результата…','muted studio-media-loading'));
+  let loaded=false,loading=false,observer;
+  const load=async()=>{if(loaded||loading||!card.open||!card.isConnected)return;loading=true;observer?.disconnect();
+    try{await renderChatArtifact({file,projectId},box);loaded=true}
+    catch(e){const retry=element('button','Повторить загрузку','ghost small-button');retry.onclick=()=>{box.replaceChildren(element('p','Загрузка результата…','muted'));void load()};box.replaceChildren(element('p',e.message,'error'),retry)}
+    finally{loading=false}
+  };
+  card.addEventListener('toggle',()=>{hint.textContent=card.open?'Свернуть':'Развернуть';if(card.open)void load();else for(const media of box.querySelectorAll('audio,video'))media.pause()});
+  if('IntersectionObserver' in window){observer=new IntersectionObserver(entries=>{if(!card.isConnected){observer.disconnect();return}if(entries.some(e=>e.isIntersecting))void load()},{rootMargin:'120px'});observer.observe(card)}
+  else queueMicrotask(()=>void load());
+  return card;
+}
+function studioAudioPlayer(url){
+  const wrapper=element('div',undefined,'studio-audio-player'),player=element('audio');player.src=url;player.preload='metadata';player.hidden=true;
+  const play=element('button',undefined,'studio-audio-play'),speaker=element('button',undefined,'studio-audio-volume'),seek=element('input',undefined,'studio-audio-seek'),clock=element('span','0:00 / 0:00','studio-audio-time');
+  play.type=speaker.type='button';seek.type='range';seek.min=0;seek.max=1;seek.step=.01;seek.value=0;seek.disabled=true;seek.setAttribute('aria-label','Позиция воспроизведения');
+  const glyph=(button,path,label)=>{const g=icon('speech');g.querySelector('path').setAttribute('d',path);button.replaceChildren(g);button.title=label;button.setAttribute('aria-label',label)};
+  const time=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'0:00';
+  const sync=()=>{const d=Number.isFinite(player.duration)?player.duration:0;seek.max=d||1;seek.disabled=!d;seek.value=Math.min(d,player.currentTime||0);seek.style.setProperty('--audio-progress',(d?player.currentTime/d*100:0)+'%');clock.textContent=time(player.currentTime)+' / '+time(d);glyph(play,player.paused?'M9 5l11 7-11 7z':'M9 5v14M15 5v14',player.paused?'Воспроизвести':'Пауза');glyph(speaker,player.muted?'M3 9v6h4l5 4V5L7 9H3 M16 9l5 6M21 9l-5 6':'M3 9v6h4l5 4V5L7 9H3 M16 8a6 6 0 0 1 0 8 M19 5a10 10 0 0 1 0 14',player.muted?'Включить звук':'Выключить звук')};
+  for(const event of ['loadedmetadata','durationchange','timeupdate','play','pause','ended','volumechange'])player.addEventListener(event,sync);
+  play.onclick=()=>{if(player.paused){if(player.ended)player.currentTime=0;void player.play().catch(e=>toast('Не удалось воспроизвести: '+e.message,true))}else player.pause()};
+  speaker.onclick=()=>{player.muted=!player.muted};seek.oninput=()=>{if(Number.isFinite(player.duration))player.currentTime=Number(seek.value);sync()};
+  player.addEventListener('error',()=>{play.disabled=true;clock.textContent='Аудио недоступно'});sync();wrapper.append(player,play,seek,clock,speaker);return wrapper;
+}
 function ocrEvidenceDetails(context){if(typeof context?.ocrPreview!=='string'||!context.ocrPreview.trim())return null;const details=element('details',undefined,'attached-text ocr-evidence'),summary=element('summary','Распознанный текст изображения (OCR)'),note=element('p','Это исходные данные распознавания, возможны ошибки символов.','muted');details.append(summary,note,element('pre',context.ocrPreview.slice(0,600)));return details;}
 async function output(result,box){
   box.replaceChildren();
@@ -1601,108 +2437,244 @@ async function output(result,box){
     const response=await binaryResponse('/files/'+encodeURIComponent(result.file)),blob=await response.blob();if(!box.isConnected)return;
     const url=URL.createObjectURL(blob);resultUrls.add(url);
     if(/\.png$/.test(result.file)){const img=element('img');img.src=url;img.alt='Результат генерации';box.append(img);}
-    else if(/\.wav$/.test(result.file)){const player=element('audio');player.src=url;player.controls=true;box.append(player);}
+    else if(/\.wav$/i.test(result.file)){box.append(studioAudioPlayer(url));}
     else if(/\.mp4$/.test(result.file)){const player=element('video');player.src=url;player.controls=true;box.append(player);}
-    const actions=element('div',undefined,'result-actions'),link=element('a','Скачать результат','download-result');link.href=url;link.download=result.file;actions.append(link,saveResultButton(result));if(result.projectId){const projectButton=element('button','В папку проекта','ghost small-button');projectButton.onclick=async()=>{projectButton.disabled=true;try{await saveArtifactToProject(result.projectId,'AI-'+result.file,blob);projectButton.textContent='В проекте'}catch(e){toast(e.message,true);projectButton.disabled=false}};actions.append(projectButton)}box.append(actions);
+    const actions=element('div',undefined,'result-actions studio-file-actions'),link=element('a',undefined,'download-result');link.append(icon('download'),element('span','Скачать'));link.href=url;link.download=result.file;link.title='Скачать файл на это устройство';const save=saveResultButton(result);save.querySelector('svg path').setAttribute('d',iconPaths.devices);save.title='Сохранить на ПК, где работает Studio';actions.append(link,save);if(result.projectId){const projectButton=iconButtonText('В проект','projects','ghost small-button');projectButton.title='Сохранить файл в папку проекта';projectButton.onclick=async()=>{projectButton.disabled=true;try{await saveArtifactToProject(result.projectId,'AI-'+result.file,blob);projectButton.querySelector('span').textContent='В проекте'}catch(e){toast(e.message,true);projectButton.disabled=false}};actions.append(projectButton)}box.append(actions);
   }
 }
 
 
-let syncRevision=null,syncReady=false,syncBlocked=false,syncDirty=false,syncFlight=null,syncTimer=0,syncLabel='Только эта вкладка';
-function syncEnabled(){return getSetting('localAIHistorySync','off')==='on'}
+const SYNC_BASE_KEY='studioHistorySyncBase.v1';
+let syncRevision=null,syncReady=false,syncBlocked=false,syncDirty=false,syncFlight=null,syncInitFlight=null,syncTimer=0,syncLabel='Подключение к общей истории…',syncBase=new Map(),syncDeleted=new Set(),syncApplying=false,syncBaseRevision=null,syncRetryDelay=4000;
+try{
+  const stored=JSON.parse(sessionStorage.getItem(SYNC_BASE_KEY)||'null');
+  if(stored?.version===1){if(Number.isSafeInteger(stored.revision)&&stored.revision>=0)syncBaseRevision=stored.revision;if(Array.isArray(stored.base))syncBase=new Map(stored.base.filter(x=>Array.isArray(x)&&typeof x[0]==='string'&&typeof x[1]==='string'));if(Array.isArray(stored.deleted))syncDeleted=new Set(stored.deleted.filter(x=>typeof x==='string'))}
+}catch{}
+function syncEnabled(){return true}
 
+function chatModeForUI(mode){return ['quick','deep'].includes(mode)?mode:'chat'}
+function cleanOnlineChoice(value){return value&&['openrouter','groq','gemini'].includes(value.provider)&&typeof value.model==='string'&&value.model.length>0&&value.model.length<=180?{provider:value.provider,model:value.model}:undefined}
+function chatExecutionMode(c,text){
+  if(['quick','deep'].includes(c.chatMode))return c.chatMode;
+  if(window.StudioChatIntent?.explicitMediaIntent(text))return 'quick';
+  if(window.StudioChart3D?.wantsSurface(text)){if(!c.projectId&&!c.sources?.length&&!draftFiles(c).length&&window.StudioChart3D.standaloneSurface(text))return 'surface';return c.chatMode==='online'?'online':'chat';}
+  if(window.StudioChatIntent?.autoMediaIntent(text))return 'quick';
+  return c.chatMode==='online'?'online':'chat';
+}
+function cleanOrigin(value){return typeof value==='string'?Array.from(value.replace(/[\p{Cc}\p{Cf}]/gu,'').trim()).slice(0,80).join(''):''}
+let originCacheKey='',originCache='',originFlight=null;
+function browserOrigin(){
+  if(['127.0.0.1','localhost','[::1]'].includes(location.hostname))return 'ПК Studio';
+  const ua=String(navigator.userAgent||''),platform=String(navigator.userAgentData?.platform||navigator.platform||'');
+  if(/iPad|Tablet/i.test(ua)||/Mac/i.test(platform)&&navigator.maxTouchPoints>1)return 'Планшет';
+  if(/iPhone|Mobile/i.test(ua)||navigator.userAgentData?.mobile)return 'Телефон';
+  if(/Android/i.test(ua))return 'Android-устройство';
+  if(/Win/i.test(platform))return 'Компьютер Windows';if(/Mac/i.test(platform))return 'Mac';if(/Linux/i.test(platform))return 'Компьютер Linux';return 'Устройство не определено';
+}
+async function requestOrigin(){
+  const auth=key;if(!auth)return browserOrigin();
+  if(originCacheKey!==auth){originCacheKey=auth;originCache='';originFlight=null}
+  if(originCache)return originCache;if(originFlight)return originFlight;
+  const flight=(async()=>{try{const info=await api('/devices',{signal:AbortSignal.timeout(650)});const label=info.role==='device'?cleanOrigin(info.device?.name):browserOrigin();if(key===auth&&label)originCache=label;return label||browserOrigin()}catch{return browserOrigin()}})();
+  originFlight=flight;try{return await flight}finally{if(originFlight===flight)originFlight=null}
+}
+function cleanMessageStats(value){
+  const stats={};if(value&&Number.isSafeInteger(value.tokens)&&value.tokens>=0&&value.tokens<=1000000000)stats.tokens=value.tokens;
+  if(value&&typeof value.seconds==='number'&&Number.isFinite(value.seconds)&&value.seconds>=0&&value.seconds<=864000)stats.seconds=value.seconds;
+  return Object.keys(stats).length?stats:undefined;
+}
+function messageStatsLabel(value){
+  const stats=cleanMessageStats(value);if(!stats)return '';
+  const count=stats.tokens,forms={one:'токен',few:'токена',many:'токенов',other:'токена'};
+  return [count===undefined?'':count+' '+forms[new Intl.PluralRules('ru').select(count)],stats.seconds===undefined?'':stats.seconds.toFixed(1)+' сек.'].filter(Boolean).join(' · ');
+}
 function canonicalChat(c){
-  return {id:String(c.id||''),title:String(c.title||''),model:String(c.model||''),reasoning:!!c.reasoning,chatMode:['quick','deep','image','visual','online'].includes(c.chatMode)?c.chatMode:'chat',pinned:!!c.pinned,archived:!!c.archived,updated:Number(c.updated)||0,...projectMeta(c),messages:(Array.isArray(c.messages)?c.messages:[]).map(m=>({role:m.role,content:String(m.content||''),model:String(m.model||''),hadImage:!!m.hadImage,attachmentRefs:cleanAttachmentRefs(m.attachmentRefs)}))};
+  return {id:String(c.id||''),title:String(c.title||''),model:String(c.model||''),reasoning:!!c.reasoning,chatMode:c.chatMode==='online'?'online':chatModeForUI(c.chatMode),...(c.chatMode==='online'&&cleanOnlineChoice(c.onlineChoice)?{onlineChoice:cleanOnlineChoice(c.onlineChoice)}:{}),pinned:!!c.pinned,archived:!!c.archived,updated:Number(c.updated)||0,...projectMeta(c),messages:(Array.isArray(c.messages)?c.messages:[]).map(m=>({role:m.role,content:String(m.content||''),model:String(m.model||''),hadImage:!!m.hadImage||!!m.images?.length||!!m.fileText||!!m.webSources?.length,...(m.outputTruncated===true?{outputTruncated:true}:{}),...(['segments','time','context','size','no-progress'].includes(m.continuationLimit)?{continuationLimit:m.continuationLimit}:{}),...(['cancelled','error'].includes(m.outputInterrupted)?{outputInterrupted:m.outputInterrupted}:{}),...(m.role==='assistant'&&cleanMessageStats(m.stats)?{stats:cleanMessageStats(m.stats)}:{}),...(m.role==='user'&&cleanOrigin(m.origin)?{origin:cleanOrigin(m.origin)}:{}),attachmentRefs:cleanAttachmentRefs(m.attachmentRefs),...(typeof m.fileText==='string'&&m.fileText?{fileText:m.fileText.slice(0,64000)}:{}),...(cleanSources(m.webSources).length?{webSources:cleanSources(m.webSources)}:{}),...(chatReceipt(m.context)?{context:chatReceipt(m.context)}:{})}))};
+}
+function syncCanonical(c){
+  const x=canonicalChat(c);for(const m of x.messages){delete m.stats;delete m.origin;delete m.fileText;delete m.webSources;delete m.context}
+  return x;
 }
 function sameChats(a,b){
-  const normalize=arr=>arr.map(canonicalChat).sort((x,y)=>x.id.localeCompare(y.id));
+  const normalize=arr=>arr.map(syncCanonical).sort((x,y)=>x.id.localeCompare(y.id));
   return JSON.stringify(normalize(a))===JSON.stringify(normalize(b));
 }
-
+function syncPayloadEqual(a,b){const normalize=arr=>arr.map(canonicalChat).sort((x,y)=>x.id.localeCompare(y.id));return JSON.stringify(normalize(a))===JSON.stringify(normalize(b))}
+function syncFingerprint(c){
+  // Non-secret equality fingerprint; this is not used for authentication.
+  const text=JSON.stringify(syncCanonical(c));let a=2166136261,b=2246822507;
+  for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b^n,3266489909)}
+  return (a>>>0).toString(36)+'-'+(b>>>0).toString(36)+'-'+text.length;
+}
+function syncRememberBase(chats){
+  if(chats){syncBase=new Map(chats.map(c=>[c.id,syncFingerprint(c)]));syncBaseRevision=syncRevision}
+  try{sessionStorage.setItem(SYNC_BASE_KEY,JSON.stringify({version:1,revision:syncBaseRevision,base:[...syncBase],deleted:[...syncDeleted]}))}catch{}
+}
+function syncResetBase(){syncBase.clear();syncDeleted.clear();syncBaseRevision=null;try{sessionStorage.removeItem(SYNC_BASE_KEY)}catch{}}
+function syncHasDraft(c){return !!(c&&(c.draft||draftFiles(c).length||c.draftFileNames?.length||c.sources?.length))}
+function syncEligible(c){return !!(c.messages.length||c.projectId||c.pinned||c.archived||c.title!=='Новый чат'||syncHasDraft(c))}
 function syncSnapshot(){
-  const chats=chatSessions.slice().sort((a,b)=>b.updated-a.updated).slice(0,30).map(c=>({
-    id:c.id,title:c.title,model:c.model||'',reasoning:!!c.reasoning,chatMode:['quick','deep','image','visual','online'].includes(c.chatMode)?c.chatMode:'chat',pinned:!!c.pinned,archived:!!c.archived,updated:c.updated,...projectMeta(c),
-    messages:c.messages.slice(-100).map(m=>({role:m.role,content:m.content,model:m.model||'',hadImage:!!m.hadImage||!!m.images?.length||!!m.fileText||!!m.webSources?.length,attachmentRefs:cleanAttachmentRefs(m.attachmentRefs)}))
+  const live=chatSessions.filter(syncEligible).sort((a,b)=>b.updated-a.updated);
+  // Never silently trim history when it will be reconciled back into the tab.
+  if(live.length>30||live.some(c=>c.messages.length>100))throw new Error('История достигла лимита синхронизации. Экспортируйте или удалите старые чаты.');
+  const chats=live.map(c=>({...canonicalChat(c),
+    ...(c.chatMode==='online'&&cleanOnlineChoice(c.onlineChoice)?{onlineChoice:cleanOnlineChoice(c.onlineChoice)}:{})
   }));
-  let encoded=JSON.stringify(chats);
-  if(encoded.length>1600000)throw new Error('История достигла лимита синхронизации. Экспортируйте или удалите старые чаты.');
+  if(JSON.stringify(chats).length>1600000)throw new Error('История достигла лимита синхронизации. Экспортируйте или удалите старые чаты.');
   return chats;
 }
-function syncStatus(text){syncLabel=text;for(const node of document.querySelectorAll('.sync-status'))node.textContent=text;for(const button of document.querySelectorAll('.sync-button')){button.textContent=syncEnabled()?(syncBlocked?'Разрешить конфликт':'Синхронизация ✓'):'На все устройства';button.setAttribute('aria-pressed',String(syncEnabled()))}}
+function syncStatus(text){
+  syncLabel=text;for(const node of document.querySelectorAll('.sync-status'))node.textContent=text;
+  for(const button of document.querySelectorAll('.sync-button')){
+    button.setAttribute('aria-label',syncBlocked?'Повторить синхронизацию':'Обновить историю');
+    button.title=syncLabel;
+  }
+  for(const node of document.querySelectorAll('.history-privacy'))node.textContent='Общая история хранится на сервере Studio.';
+}
+function sameSyncMessage(a,b){
+  if(!a||!b)return false;
+  const comparable=m=>{const o={...m};delete o.stats;delete o.origin;delete o.fileText;delete o.webSources;delete o.context;return o};
+  return JSON.stringify(comparable(a))===JSON.stringify(comparable(b));
+}
+function preferEnrichedMessage(a,b){
+  if(!sameSyncMessage(a,b))return a;
+  return {...a,...(!a.stats&&b.stats?{stats:b.stats}:{}),...(!a.origin&&b.origin?{origin:b.origin}:{}),...(!a.fileText&&b.fileText?{fileText:b.fileText}:{}),...(!a.webSources?.length&&b.webSources?.length?{webSources:b.webSources}:{}),...(!a.context&&b.context?{context:b.context}:a.context&&!a.context.snapshot&&b.context?.snapshot?{context:{...a.context,snapshot:b.context.snapshot}}:{})};
+}
 function applyRemote(chats){
   const local=new Map(chatSessions.map(c=>[c.id,c]));
-  chatSessions=chats.map(c=>{const previous=local.get(c.id);if(previous&&sameChats([previous],[c]))return previous;return {...c,pinned:!!c.pinned,archived:!!c.archived,draft:'',attachment:null,pending:false,jobId:'',requestId:'',error:'',status:'',retry:false,messages:c.messages.map(m=>({...m,attachmentExpired:!!m.hadImage&&!cleanAttachmentRefs(m.attachmentRefs).length}))}});
+  const next=chats.map(c=>{
+    const previous=local.get(c.id),canon=previous?canonicalChat(previous):null,remoteCanon=canonicalChat(c);
+    if(previous&&sameChats([previous],[c])){
+      for(const [i,m] of c.messages.entries()){if(!previous.messages[i].stats&&cleanMessageStats(m.stats))previous.messages[i].stats=cleanMessageStats(m.stats);if(!previous.messages[i].origin&&cleanOrigin(m.origin))previous.messages[i].origin=cleanOrigin(m.origin);for(const k of ['fileText','webSources','context'])if((previous.messages[i][k]===undefined||!previous.messages[i][k]?.length&&k!=='context')&&m[k]!==undefined)previous.messages[i][k]=m[k];if(previous.messages[i].context&&!previous.messages[i].context.snapshot&&m.context?.snapshot)previous.messages[i].context={...previous.messages[i].context,snapshot:m.context.snapshot}}
+      return previous;
+    }
+    // Keep unsent local work, attachments and matching local message metadata;
+    // the server payload contains only the explicitly synchronizable fields.
+    return {...c,pinned:!!c.pinned,archived:!!c.archived,draft:previous?.draft||'',attachments:previous?draftFiles(previous):[],attachment:previous?draftFiles(previous)[0]||null:null,
+      draftFileRevision:previous?.draftFileRevision||0,draftFileNames:previous?.draftFileNames||[],sources:cleanSources(previous?.sources),
+      pending:false,jobId:'',requestId:'',error:'',status:'',retry:false,
+      messages:c.messages.map((m,i)=>canon&&sameSyncMessage(canon.messages[i],remoteCanon.messages[i])?{...previous.messages[i],...m}:{...m,attachmentExpired:!!m.hadImage&&!cleanAttachmentRefs(m.attachmentRefs).length})};
+  });
+  for(const c of chatSessions)if(!syncEligible(c)&&!next.some(n=>n.id===c.id))next.push(c);
+  chatSessions=next;
   activeChatId=chatSessions.find(c=>c.id===activeChatId)?.id||chatSessions[0]?.id||'';
   saveChats(false);if(current==='chat')render();
 }
 function mergeRemote(remote,local){
-  const merged=remote.map(c=>({...c})),byId=new Map(merged.map(c=>[c.id,c]));
-  for(const c of local){
-    const same=byId.get(c.id);
-    if(!same){merged.push(c);continue}
-    if(!sameChats([same],[c])){
-      const clone={...c,id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),title:(c.title+' • локальная копия').slice(0,72)};
-      merged.push(clone);
+  const byRemote=new Map(remote.map(c=>[c.id,c])),byLocal=new Map(local.map(c=>[c.id,c])),merged=new Map(),conflicts=[];
+  const ids=new Set([...byRemote.keys(),...byLocal.keys()]);
+  for(const id of ids){
+    const a=byRemote.get(id),b=byLocal.get(id),base=syncBase.get(id);
+    if(!a){
+      // A deletion on another device is accepted only if our content is
+      // unchanged from the last verified shared version and has no local draft.
+      if(base&&syncFingerprint(b)===base&&!syncHasDraft(chatSessions.find(c=>c.id===id)))continue;
+      merged.set(id,b);continue;
     }
+    if(!b){
+      if(syncDeleted.has(id)&&base&&syncFingerprint(a)===base)continue;
+      merged.set(id,a);continue;
+    }
+    const ca=canonicalChat(a),cb=canonicalChat(b),fa=syncFingerprint(a),fb=syncFingerprint(b);
+    if(fa===fb){merged.set(id,{...b,messages:cb.messages.map((m,i)=>preferEnrichedMessage(m,ca.messages[i]))});continue}
+    if(base&&fa===base&&fb!==base){merged.set(id,b);continue}
+    if(base&&fb===base&&fa!==base){merged.set(id,a);continue}
+    const short=Math.min(ca.messages.length,cb.messages.length),compatible=ca.messages.slice(0,short).every((m,i)=>sameSyncMessage(m,cb.messages[i]));
+    if(compatible){
+      const latest=a.updated>b.updated?a:b,longer=ca.messages.length>cb.messages.length?ca:cb,other=longer===ca?cb:ca;
+      merged.set(id,{...latest,messages:longer.messages.map((m,i)=>preferEnrichedMessage(m,other.messages[i]))});continue;
+    }
+    // True divergence: retain both branches, deterministically deduplicating the
+    // copy so a reload or a retry never creates another identical conversation.
+    merged.set(id,b);conflicts.push(a);
   }
-  if(merged.length>30||JSON.stringify(merged).length>1600000)throw new Error('Объединённая история превышает лимит. Экспортируйте часть диалогов.');
-  return merged;
+  for(const c of conflicts){
+    const stem='conflict-'+syncFingerprint(c),title=(c.title+' • другая версия').slice(0,72);
+    let id=stem,n=0;
+    while(merged.has(id)){
+      const existing=merged.get(id);
+      if(sameChats([existing],[{...c,id,title}]))break;
+      id=stem+'-'+(++n);
+    }
+    if(!merged.has(id))merged.set(id,{...c,id,title});
+  }
+  const result=[...merged.values()].sort((a,b)=>b.updated-a.updated);
+  if(result.length>30||JSON.stringify(result).length>1600000)throw new Error('Объединение превышает лимит синхронизации. Обе истории оставлены без изменений.');
+  return result;
 }
-function syncChoice(remote,local){
- return new Promise(resolve=>{
-    const overlay=element('div',undefined,'dialog-backdrop'),panel=element('section',undefined,'confirm-card');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Выбор истории');
-    const cancel=element('button','Отмена','ghost'),disable=element('button','Выключить синхронизацию','ghost'),load=element('button','Загрузить с ПК','ghost'),merge=element('button','Объединить истории'),row=element('div',undefined,'sync-choice');
-    panel.append(element('h2','Найдена другая история'),element('p','На ПК: '+remote.length+' чатов. В этой вкладке: '+local.length+'. Объединение сохранит обе версии конфликтующих диалогов. Загрузка с ПК заменит историю этой вкладки.'),row);row.append(cancel,disable,load,merge);overlay.append(panel);document.body.append(overlay);
-    let closed=false;
-    const finish=v=>{if(closed)return;closed=true;document.removeEventListener('keydown',escape);overlay.remove();resolve(v)};
-    const escape=e=>{if(e.key==='Escape')finish(null)};
-    document.addEventListener('keydown',escape);cancel.onclick=()=>finish(null);disable.onclick=()=>finish('disable');load.onclick=()=>finish('load');merge.onclick=()=>finish('merge');cancel.focus();
- });
+function isTransientSyncError(e){return e?.cause instanceof TypeError||e instanceof TypeError||e?.name==='AbortError'||e?.status>=500||e?.status===429}
+function retryHistorySync(){const delay=syncRetryDelay;syncRetryDelay=Math.min(30000,syncRetryDelay*2);scheduleHistorySync(delay)}
+function scheduleHistorySync(delay=1600){clearTimeout(syncTimer);if(syncEnabled()&&key&&!loggingOut)syncTimer=setTimeout(()=>void initHistorySync(false),delay)}
+async function reconcileHistory(){
+  const data=await api('/chat-history');if(!Number.isSafeInteger(data?.revision)||data.revision<0||!Array.isArray(data.chats))throw new Error('ПК вернул неполную историю; локальная история сохранена.');const remote=data.chats;
+  if(chatSessions.some(c=>c.pending))return false;
+  // A reset or restored server is not evidence that earlier chats were deliberately deleted.
+  if(syncBaseRevision!==null&&data.revision<syncBaseRevision)syncResetBase();
+  const local=syncSnapshot(),merged=mergeRemote(remote,local);
+  syncRevision=data.revision;syncRememberBase(remote);
+  const changed=!syncPayloadEqual(local,merged);
+  // Do not queue a redundant write merely because rendering the received history
+  // calls saveChats. Preserve actual changes and local draft data.
+  syncApplying=true;try{if(changed)applyRemote(merged)}finally{syncApplying=false}
+  syncDirty=!syncPayloadEqual(remote,merged);syncReady=true;syncBlocked=false;syncRetryDelay=4000;
+  syncStatus(syncDirty?'Сохраняем общую историю…':data.archiveStatus?.failed?'История сохранена; проверьте папки чатов':data.archiveStatus?.missing?'История сохранена; часть старых вложений недоступна':'История синхронизирована');
+  return true;
 }
 async function initHistorySync(interactive=false){
-  if(!syncEnabled()&&!interactive)return;
-  if(chatSessions.some(c=>c.pending)){toast('Дождитесь завершения активных диалогов, чтобы синхронизировать историю.',true);return}
-  if(interactive&&!syncEnabled()&&!await confirmAction('Синхронизировать чаты на ПК?','Текст диалогов будет храниться на компьютере с Studio в зашифрованном виде и доступен с других устройств при включённой синхронизации. Самих вложений и ключей там не будет.'))return;
-  try{
-    syncStatus('Проверка истории…');
-    const data=await api('/chat-history'),remote=Array.isArray(data.chats)?data.chats:[],local=syncSnapshot().filter(c=>c.messages.length||c.projectId||c.pinned||c.archived||c.title!=='Новый чат'||chatSessions.some(x=>x.id===c.id&&(x.draft||draftFiles(x).length||x.sources?.length)));
-    if(chatSessions.some(c=>c.pending))throw new Error('Есть активные диалоги — попробуйте после завершения.');
-    syncRevision=data.revision;
-    if(remote.length&&local.length&&!sameChats(remote,local)){
-      if(!interactive){syncBlocked=true;syncReady=false;syncStatus('Есть другая история');return}
-      const choice=await syncChoice(remote,local);
-      if(choice==='disable'){setSetting('localAIHistorySync','off');syncReady=false;syncBlocked=false;syncDirty=false;syncStatus('Только эта вкладка');return}if(!choice){syncReady=false;syncStatus(syncEnabled()?'Есть другая история':'Только эта вкладка');return}
-      applyRemote(choice==='merge'?mergeRemote(remote,local):remote);
-      syncDirty=choice==='merge';
-    }else if(remote.length&&!local.length)applyRemote(remote);
-    else if(!remote.length&&local.length)syncDirty=true;
-    setSetting('localAIHistorySync','on');syncBlocked=false;syncReady=true;syncStatus('Синхронизация на ПК');
+  if(!key||loggingOut)return;
+  if(syncInitFlight)return syncInitFlight;
+  if(syncFlight){await syncFlight;if(!syncEnabled())return}
+  if(chatSessions.some(c=>c.pending)){syncStatus('После завершения диалога');scheduleHistorySync();return}
+  syncInitFlight=(async()=>{try{
+    syncStatus('Проверка истории…');syncReady=false;
+    if(!await reconcileHistory()){syncStatus('После завершения диалога');scheduleHistorySync();return}
     if(syncDirty)queueSync();
-  }catch(e){syncReady=false;syncBlocked=syncEnabled();syncStatus(syncBlocked?'Синхронизация недоступна':'Только эта вкладка');toast(e.message,true)}
+  }catch(e){syncReady=false;syncBlocked=true;syncStatus('Синхронизация недоступна');if(interactive)toast(e.message,true);if(isTransientSyncError(e))retryHistorySync()}})();
+  try{await syncInitFlight}finally{syncInitFlight=null}
 }
 function queueSync(){
-  if(!syncEnabled()||!syncReady||syncBlocked)return;
+  if(!syncEnabled()||syncApplying||!key||loggingOut)return;
+  if(!syncReady||syncBlocked){if(!syncInitFlight&&!syncFlight)scheduleHistorySync();return}
   syncDirty=true;clearTimeout(syncTimer);syncTimer=setTimeout(()=>void flushSync(),850);
 }
 async function flushSync(){
   clearTimeout(syncTimer);
-  if(!syncReady||syncBlocked||!syncEnabled())return !syncBlocked;
+  if(!syncEnabled())return true;
+  if(syncInitFlight)await syncInitFlight;
+  if(!syncReady||syncBlocked)return false;
   if(syncFlight){await syncFlight;return syncDirty?flushSync():!syncBlocked}
   if(!syncDirty)return true;
-  syncDirty=false;
-  syncFlight=(async()=>{try{
-    const chats=syncSnapshot(),saved=await api('/chat-history',{method:'PUT',body:JSON.stringify({revision:syncRevision,chats})});
-    syncRevision=saved.revision;syncStatus('Синхронизировано на ПК');return true;
-  }catch(e){syncDirty=true;syncBlocked=true;syncReady=false;syncStatus('Не сохранено · сверить');toast('История на ПК не изменена: '+e.message,true);return false}})();
+  syncFlight=(async()=>{
+    for(let attempt=0;attempt<3;attempt++){
+      try{
+        syncDirty=false;
+        const chats=syncSnapshot(),deletedAtWrite=new Set(syncDeleted),saved=await api('/chat-history',{method:'PUT',body:JSON.stringify({revision:syncRevision,chats})});
+        if(!Number.isSafeInteger(saved?.revision)||!Array.isArray(saved.chats))throw new Error('ПК не подтвердил сохранение истории.');syncRevision=saved.revision;for(const id of deletedAtWrite)syncDeleted.delete(id);syncRememberBase(Array.isArray(saved.chats)?saved.chats:chats);syncRetryDelay=4000;syncStatus(saved.archiveStatus?.failed?'История сохранена; проверьте папки чатов':saved.archiveStatus?.missing?'История сохранена; часть старых вложений недоступна':'История синхронизирована');return true;
+      }catch(e){
+        syncDirty=true;
+        if(e.status===409){
+          syncStatus('Объединение изменений…');
+          if(chatSessions.some(c=>c.pending)){syncReady=false;scheduleHistorySync();return false}
+          try{syncReady=false;if(!await reconcileHistory()){scheduleHistorySync();return false}if(!syncDirty)return true;continue}
+          catch(err){syncReady=false;syncBlocked=true;syncStatus('Не сохранено · повторить');if(isTransientSyncError(err))retryHistorySync();else toast(err.message,true);return false}
+        }
+        syncBlocked=true;syncReady=false;syncStatus('Не сохранено · повторить');if(isTransientSyncError(e))retryHistorySync();else toast('История на сервере не изменена: '+e.message,true);return false;
+      }
+    }
+    syncReady=false;syncBlocked=true;syncStatus('Повторная синхронизация…');scheduleHistorySync();return false;
+  })();
   const ok=await syncFlight;syncFlight=null;if(ok&&syncDirty)queueSync();return ok;
 }
-async function historySyncClick(){
-  if(!syncEnabled()||syncBlocked||!syncReady){await initHistorySync(true);return}
-  if(!await confirmAction('Выключить синхронизацию?','Новые изменения останутся только во вкладке. Уже сохранённая история на ПК не удаляется.'))return;
-  if(syncFlight)await syncFlight;
-  setSetting('localAIHistorySync','off');clearTimeout(syncTimer);syncReady=false;syncBlocked=false;syncDirty=false;syncStatus('Только эта вкладка');
+// Pull from the trusted Studio host when returning to the tab, and occasionally
+// while it is visible. No background writes unless a real difference exists.
+function maybePullSharedHistory(){
+  if(key&&!loggingOut&&syncEnabled()&&document.visibilityState==='visible'&&!syncInitFlight&&!syncFlight&&(!syncDirty||syncBlocked)&&!chatSessions.some(c=>c.pending))void initHistorySync(false);
 }
-
+window.addEventListener('focus',maybePullSharedHistory);
+window.addEventListener('online',maybePullSharedHistory);
+document.addEventListener('visibilitychange',maybePullSharedHistory);
+setInterval(maybePullSharedHistory,30000);
+async function historySyncClick(){await initHistorySync(true)}
 const HISTORY_KEY='localAIChatHistory.v2';
 let activeChatId='',chatSessions=[],activeChatView=null,historyQuery='';
 const chatNarrow=matchMedia('(max-width:900px)');chatNarrow.addEventListener('change',()=>activeChatView?.layout?.());
@@ -1862,7 +2834,7 @@ async function openProjectFolder(project){
 function openProjectChat(project,mode='chat'){
   if(!project||typeof project.id!=='string')return;
   const chat=newChat();if(!chat)return;
-  Object.assign(chat,projectMeta({projectId:project.id,projectName:project.name,selectedFiles:project.selectedFiles}),{chatMode:['chat','quick','deep','image','visual'].includes(mode)?mode:'chat'});chat.title=String(project.name||'Проект').slice(0,72);saveChats();go('chat');
+  Object.assign(chat,projectMeta({projectId:project.id,projectName:project.name,selectedFiles:project.selectedFiles}),{chatMode:chatModeForUI(mode)});chat.title=String(project.name||'Проект').slice(0,72);saveChats();go('chat');
 }
 function cleanSources(sources){
   if(!Array.isArray(sources))return [];
@@ -1888,8 +2860,9 @@ function chatReceipt(value){
   const out={};
   if(Array.isArray(value.webSources))out.webSources=value.webSources.slice(0,8).map(x=>({title:text(x?.title,160),url:text(x?.url,2048),truncated:!!x?.truncated}));
   if(Array.isArray(value.files))out.files=value.files.slice(0,20).map(x=>({path:text(x?.path),truncated:!!x?.truncated}));
-  if(Array.isArray(value.attachments))out.attachments=value.attachments.slice(0,20).map(x=>({visual:!!x?.visual,ocr:text(x?.ocr,32),truncated:!!x?.truncated}));
-  if(value.omitted)out.omitted=true;if(value.omittedImages)out.omittedImages=true;
+  if(Array.isArray(value.attachments))out.attachments=value.attachments.slice(0,20).map(x=>({visual:!!x?.visual,ocr:text(x?.ocr,32),truncated:!!x?.truncated,...(['vision-transcription','ocr-only'].includes(x?.via)?{via:x.via,recognizedBy:text(x.recognizedBy,100),verified:!!x.verified,...(['two-vision','ocr-vision'].includes(x.verification)?{verification:x.verification}:{}),ocrDiffered:!!x.ocrDiffered,secondRecognizedBy:text(x.secondRecognizedBy,100)}:{})}));
+  if(value.photoGrounding)out.photoGrounding={verified:!!value.photoGrounding.verified,transcription:text(value.photoGrounding.transcription,4000)};
+  if(value.omitted)out.omitted=true;if(value.omittedImages)out.omittedImages=true;if(value.truncated)out.truncated=true;if(value.snapshot)out.snapshot={guidance:text(value.snapshot.guidance,1300),project:text(value.snapshot.project,3400),web:text(value.snapshot.web,3400)};
   return out;
 }
 function loadChatSnapshots(saved,activeId){
@@ -1901,11 +2874,12 @@ function loadChatSnapshots(saved,activeId){
     const interrupted=!!c.pending&&!pending;
     const messages=c.messages.slice(-100).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({
       role:m.role,content:m.content.slice(0,100000),model:typeof m.model==='string'?m.model.slice(0,128):'',jobId:validChatJobId(m.jobId),
-      hadImage:!!m.hadImage,attachmentRefs:cleanAttachmentRefs(m.attachmentRefs),attachmentExpired:!!m.hadImage&&!cleanAttachmentRefs(m.attachmentRefs).length,
-      webSources:cleanSources(m.webSources),context:chatReceipt(m.context)
+      hadImage:!!m.hadImage,...(m.outputTruncated===true?{outputTruncated:true}:{}),...(['segments','time','context','size','no-progress'].includes(m.continuationLimit)?{continuationLimit:m.continuationLimit}:{}),...(['cancelled','error'].includes(m.outputInterrupted)?{outputInterrupted:m.outputInterrupted}:{}),...(m.role==='assistant'&&cleanMessageStats(m.stats)?{stats:cleanMessageStats(m.stats)}:{}),...(m.role==='user'&&cleanOrigin(m.origin)?{origin:cleanOrigin(m.origin)}:{}),attachmentRefs:cleanAttachmentRefs(m.attachmentRefs),attachmentExpired:!!m.hadImage&&!cleanAttachmentRefs(m.attachmentRefs).length,
+      webSources:cleanSources(m.webSources),context:chatReceipt(m.context),fileText:typeof m.fileText==='string'?m.fileText.slice(0,64000):''
     }));
+    const last=messages.at(-1),legacy=!pending&&typeof c.status==='string'?c.status.match(/^(\d+) токенов · (\d+(?:\.\d+)?) сек\.$/):null;if(last?.role==='assistant'&&!last.stats&&legacy)last.stats=cleanMessageStats({tokens:Number(legacy[1]),seconds:Number(legacy[2])});
     return {id:c.id,title:String(c.title||'Новый чат').slice(0,72),model:String(c.model||'').slice(0,128),reasoning:!!c.reasoning,
-      chatMode:['quick','deep','image','visual','online'].includes(c.chatMode)?c.chatMode:'chat',pinned:!!c.pinned,archived:!!c.archived,...projectMeta(c),updated:Number(c.updated)||Date.now(),
+      chatMode:c.chatMode==='online'?'online':chatModeForUI(c.chatMode),onlineChoice:cleanOnlineChoice(c.onlineChoice),pinned:!!c.pinned,archived:!!c.archived,...projectMeta(c),updated:Number(c.updated)||Date.now(),
       draft,status:pending?'Восстанавливаем задачу…':interrupted?'Отправка прервана. Проверьте очередь перед повтором.':String(c.status||'').slice(0,1200),
       error:pending?'':String(c.error||'').slice(0,1200),retry:!pending&&(!!c.retry||interrupted&&!draft&&messages.at(-1)?.role==='user'),
       sources:cleanSources(c.sources),draftFileRevision:Number.isSafeInteger(c.draftFileRevision)?c.draftFileRevision:0,
@@ -1927,11 +2901,11 @@ restoreChats();
 function saveChats(persist=true){
   try{
     const snapshots=chatSessions.slice().sort((a,b)=>b.updated-a.updated).map(c=>({
-      id:c.id,title:c.title,model:c.model,reasoning:c.reasoning,chatMode:['quick','deep','image','visual','online'].includes(c.chatMode)?c.chatMode:'chat',pinned:!!c.pinned,archived:!!c.archived,updated:c.updated,...projectMeta(c),
+      id:c.id,title:c.title,model:c.model,reasoning:c.reasoning,chatMode:c.chatMode==='online'?'online':chatModeForUI(c.chatMode),onlineChoice:cleanOnlineChoice(c.onlineChoice),pinned:!!c.pinned,archived:!!c.archived,updated:c.updated,...projectMeta(c),
       jobId:validChatJobId(c.jobId),requestId:validChatJobId(c.requestId),pending:!!c.pending,voiceTask:!!c.voiceTask,uncertain:!!c.uncertain,draft:String(c.draft||'').slice(0,100000),
       status:String(c.status||'').slice(0,1200),error:String(c.error||'').slice(0,1200),retry:!!c.retry,sources:cleanSources(c.sources),
       draftFileRevision:c.draftFileRevision||0,draftFileNames:c.draftFileNames||[],
-      messages:c.messages.map(m=>({role:m.role,content:m.content,model:m.model||'',jobId:m.jobId||'',hadImage:!!m.hadImage||!!m.images?.length||!!m.fileText||!!m.webSources?.length,attachmentRefs:cleanAttachmentRefs(m.attachmentRefs),webSources:cleanSources(m.webSources),context:chatReceipt(m.context)}))
+      messages:c.messages.map(m=>({role:m.role,content:m.content,model:m.model||'',jobId:m.jobId||'',hadImage:!!m.hadImage||!!m.images?.length||!!m.fileText||!!m.webSources?.length,...(m.outputTruncated===true?{outputTruncated:true}:{}),...(['segments','time','context','size','no-progress'].includes(m.continuationLimit)?{continuationLimit:m.continuationLimit}:{}),...(['cancelled','error'].includes(m.outputInterrupted)?{outputInterrupted:m.outputInterrupted}:{}),...(m.role==='assistant'&&cleanMessageStats(m.stats)?{stats:cleanMessageStats(m.stats)}:{}),...(m.role==='user'&&cleanOrigin(m.origin)?{origin:cleanOrigin(m.origin)}:{}),attachmentRefs:cleanAttachmentRefs(m.attachmentRefs),webSources:cleanSources(m.webSources),context:chatReceipt(m.context),fileText:typeof m.fileText==='string'?m.fileText.slice(0,64000):''}))
     }));
     const encoded=JSON.stringify(snapshots),serial=recoveryRevision();
     let saved=false;
@@ -1945,13 +2919,21 @@ function saveChats(persist=true){
   if(persist)queueSync();
 }
 
+const DEFAULT_CHAT_MODEL='qwen2.5-coder:7b';
+function preferredChatModel(){return getSetting('studioDefaultChatModel',DEFAULT_CHAT_MODEL)}
+function defaultChatModel(){
+ const wanted=preferredChatModel(),installed=models.filter(m=>m.kind==='chat'&&m.installed);
+ if(installed.some(m=>m.id===wanted))return wanted;
+ if(!models.length)return wanted;
+ return (installed.find(m=>m.resource?.available!==false)||installed[0])?.id||'';
+}
 function newChat(){
   if(chatSessions.length>=30){toast('До 30 диалогов в этой вкладке. Удалите или экспортируйте один из старых.',true);return null}
-  const c={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),title:'Новый чат',model:'',reasoning:false,chatMode:['chat','visual','quick','deep','image','online'].includes(getSetting('studioLastChatMode','chat'))?getSetting('studioLastChatMode','chat'):'chat',pinned:false,archived:false,updated:Date.now(),messages:[],draft:'',attachment:null,pending:false,jobId:'',error:'',status:'',retry:false};
+  const c={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),title:'Новый чат',model:defaultChatModel(),reasoning:false,chatMode:chatModeForUI(getSetting('studioLastChatMode','chat')),pinned:false,archived:false,updated:Date.now(),messages:[],draft:'',attachment:null,pending:false,jobId:'',error:'',status:'',retry:false};
   chatSessions.push(c);activeChatId=c.id;historyQuery='';saveChats();return c;
 }
 function currentChat(){
-  return chatSessions.find(c=>c.id===activeChatId)||chatSessions.filter(c=>!c.archived).sort((a,b)=>b.updated-a.updated)[0]||chatSessions.slice().sort((a,b)=>b.updated-a.updated)[0]||newChat();
+  return chatSessions.find(c=>c.id===activeChatId)||chatSessions.filter(c=>!c.archived&&projectChatVisible(c)).sort((a,b)=>b.updated-a.updated)[0]||chatSessions.filter(projectChatVisible).sort((a,b)=>b.updated-a.updated)[0]||newChat();
 }
 function updateChat(c){
   saveChats();
@@ -1971,7 +2953,7 @@ function modelResourceInfo(m,compact=false){
   return box
 }
 
-function modelLabel(model){return model==='local-exact-calculator'?'Точный инструмент Studio':models.find(m=>m.id===model)?.label||model||'Локальная модель'}
+function modelLabel(model){return model==='local-exact-calculator'?'Точный инструмент Studio':models.find(m=>m.id===model)?.label||window.StudioMediaMarkers?.voiceLabel?.(model)||model||'Локальная модель'}
 function updateLiveConversation(log,c){
   const draft=c.live,active=c.pending&&draft&&typeof draft.text==='string'&&draft.text.trim();
   let article=log.querySelector('.chat-live-answer');
@@ -1984,25 +2966,106 @@ function updateLiveConversation(log,c){
   }
   const who=article.querySelector('.message-head strong'),caption=article.querySelector('.chat-live-caption'),body=article.querySelector('.chat-live-text');
   who.textContent=modelLabel(draft.model||c.model);caption.textContent=draft.draft?'Черновик этапа · проверяется':'Печатает…';
-  if(body.textContent!==draft.text){body.textContent=draft.text;if(near)log.scrollTop=log.scrollHeight;}
+  if(window.StudioChatStreamMotion)window.StudioChatStreamMotion.write(body,draft.text,log,near);else if(body.textContent!==draft.text){body.textContent=draft.text;if(near)log.scrollTop=log.scrollHeight;}
+}
+function chartBlock(spec){const fence=String.fromCharCode(96).repeat(3);return fence+'studio-chart\n'+JSON.stringify(spec)+'\n'+fence}
+function saveEditedChart(c,m,index,spec){
+ if(!chatSessions.includes(c)||!c.messages.includes(m)||m.role!=='assistant'||index<0)return;
+ try{const clean=window.StudioChart3D?.isSpec(spec)?window.StudioChart3D.validate(spec):window.StudioCharts.validate(spec);let i=0;const updated=m.content.replace(/(^|\n)(\x60{3}|~{3})studio-chart[ \t]*\r?\n[\s\S]*?\r?\n\2(?=[ \t]*(?:\r?\n|$))/gi,(match,prefix)=>i++===index?prefix+chartBlock(clean):match);if(updated!==m.content){m.content=updated;c.updated=Date.now();saveChats()}}catch(e){toast(e.message,true)}
+}
+async function createManualChart(c,kind){
+ if(c.pending||c.manualChartPending||!chatSessions.includes(c)||c.messages.length>=99)return;c.manualChartPending=true;
+ try{const origin=await requestOrigin();if(c.pending||activeChatId!==c.id||!chatSessions.includes(c))return;
+ const label=kind==='surface3d'?'Мой 3D-график':'Мой график',spec=kind==='surface3d'?window.StudioChart3D.validate():window.StudioCharts.validate({type:'function',title:'Редактор графиков',domain:[-5,5],series:[{name:'f(x)',expression:'x'}]});
+ c.messages.push({role:'user',content:'Создать '+label.toLowerCase(),origin},{role:'assistant',content:'Редактор: введи собственную формулу. Начальная функция — пример, не результат модели.\n\n'+chartBlock(spec),model:'local-exact-calculator'});if(c.messages.length===2)c.title=label;c.updated=Date.now();c.error='';c.retry=false;updateChat(c)
+ }catch(e){toast(e.message,true)}finally{c.manualChartPending=false}
+}
+// Local, zero-latency welcome copy. Keep one heading per chat, even on re-render.
+const CHAT_WELCOME_LINES=Object.freeze([
+  'Чем могу помочь?',
+  'Ну что, за что берёмся?',
+  'Есть задачка с подвохом?',
+  'Какая сегодня затея?',
+  'Сегодня что-нибудь изобретаем?',
+  'Что будем разбирать по косточкам?',
+  'У тебя идея, у меня время.',
+  'Начнём с простого или сразу с невозможного?',
+  'Что сегодня не даёт покоя?',
+  'Всё по плану или как обычно?',
+  'План есть или импровизируем?',
+  'Что сегодня победим: баги или лень?',
+  'Куда заведёт этот чат?',
+  'С чего начнём этот сюжет?',
+  'Какую загадку разгадываем?',
+  'Есть что-то, о чём давно хотел спросить?',
+  'Что сегодня должно стать понятнее?',
+  'Уже есть идея или пока только подозрения?',
+  'Давай разберёмся.',
+  'Какой хаос будем приводить в порядок?',
+  'Что у нас на повестке?',
+  'Сделаем сложное чуть проще?',
+  'Время для хороших вопросов.',
+  'Что будем чинить, создавать или выяснять?',
+  'Что если сегодня придумать что-то новое?',
+  'Есть задача? Уже интересно.',
+  'Начинай с любой мысли.',
+  'Сегодня работаем или философствуем?',
+  'Мысль есть. Осталось её поймать.',
+  'Устроим мозговой штурм?',
+  'Что задумал на этот раз?',
+  'Здесь можно спросить даже странное.',
+  'Давай проверим, что из этого выйдет.',
+  'Открываем следующую главу?',
+  'Что расследуем на этот раз?',
+  'В чём сегодня будем разбираться?',
+  'Есть что улучшить?',
+  'Ну, рассказывай.',
+  'С чего начинается хороший план?',
+  'Нужна идея или уже решение?',
+  'Попробуем разобраться без магии?',
+  'Ну что, снова придумаем себе работу?',
+  'Самое время задать тот самый вопрос.',
+  'Я тут. Даже кофе не нужен.',
+  'Придумал что-нибудь интересное?',
+  'Так, какой у нас следующий эксперимент?',
+  'Есть задача на пять минут… или до утра?',
+  'Пустой чат. Полно возможностей.',
+  'Любопытство приветствуется.',
+  'Что сегодня построим?'
+]);
+const chatWelcomeById=new Map();
+let welcomeBag=[],lastWelcome='';
+try{lastWelcome=sessionStorage.getItem('studioLastWelcome')||''}catch{}
+function chatWelcome(id){
+  if(chatWelcomeById.has(id))return chatWelcomeById.get(id);
+  if(!welcomeBag.length){
+    welcomeBag=CHAT_WELCOME_LINES.slice();
+    for(let i=welcomeBag.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [welcomeBag[i],welcomeBag[j]]=[welcomeBag[j],welcomeBag[i]];
+    }
+    if(welcomeBag.at(-1)===lastWelcome){
+      [welcomeBag[0],welcomeBag[welcomeBag.length-1]]=[welcomeBag.at(-1),welcomeBag[0]];
+    }
+  }
+  lastWelcome=welcomeBag.pop();
+  chatWelcomeById.set(id,lastWelcome);
+  if(chatWelcomeById.size>64)chatWelcomeById.delete(chatWelcomeById.keys().next().value);
+  try{sessionStorage.setItem('studioLastWelcome',lastWelcome)}catch{}
+  return lastWelcome;
 }
 function drawConversation(log,c,prompt){
   const previousScroll=log.scrollTop,previousCount=log.dataset.messages===undefined?-1:Number(log.dataset.messages),wasNearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<140;
-  log.dataset.messages=String(c.messages.length);clearChatAttachmentPreviews();log.replaceChildren();
+  const replacingLive=!!log.querySelector('.chat-live-answer');window.StudioChatStreamMotion?.cancelFollow(log);log.dataset.messages=String(c.messages.length);clearChatAttachmentPreviews();log.replaceChildren();
   if(!c.messages.length){
     const empty=element('div',undefined,'chat-empty');
-    const icon=element('img');icon.src='/favicon.svg';icon.alt='';icon.width=64;icon.height=64;
-    empty.append(icon,element('h2','Чем могу помочь?'),element('p','Выберите модель и начните диалог. Всё выполняется локально на вашем компьютере.'));
-    const suggestions=element('div',undefined,'chat-suggestions');
-    for(const [title,example] of [['Объяснить тему','Объясни простыми словами, как работает нейросеть.'],['Написать код','Напиши небольшую функцию на Python и объясни её работу.'],['Разобрать задачу','Помоги составить план решения моей задачи: '],['Придумать идеи','Предложи несколько нестандартных идей для проекта.']]){
-      const button=element('button',title,'ghost');button.type='button';button.onclick=()=>{prompt.value=example;prompt.dispatchEvent(new Event('input'));prompt.focus()};suggestions.append(button);
-    }
-    empty.append(suggestions);log.append(empty);
+    empty.append(element('h2',chatWelcome(c.id)));
+    log.append(empty);
   }
   for(const m of c.messages){
     const item=element('article',undefined,'conversation-message '+m.role),head=element('div',undefined,'message-head');
-    const avatar=element('div',m.role==='user'?'Вы':'✳','message-avatar');
-    head.append(avatar,element('strong',m.role==='user'?'Вы':modelLabel(m.model||c.model)));const messageActions=element('div',undefined,'message-actions');messageActions.append(copyButton(m.role==='assistant'?visibleWorkflowText(m.content):m.content));if(m.role==='user')messageActions.append(userMessageMenu(c,m));if(m.role==='assistant'&&typeof m.content==='string'&&m.content.trim())messageActions.append(saveResultButton({text:visibleWorkflowText(m.content)}));head.append(messageActions);
+    const avatar=element('div','✳','message-avatar');
+    if(m.role==='assistant')head.append(avatar);head.append(element('strong',m.role==='user'?(cleanOrigin(m.origin)||'Устройство не указано'):modelLabel(m.model||c.model)));const messageActions=element('div',undefined,'message-actions'),hasMedia=m.role==='assistant'&&/(?:^|\n)(?:\x60{3}|~{3})studio-media[ \t]*\r?\n/i.test(m.content||'');if(m.role==='user'){messageActions.append(copyButton(m.content),userMessageMenu(c,m));head.append(messageActions)}else if(!hasMedia){messageActions.append(copyButton(visibleWorkflowText(m.content)));if(typeof m.content==='string'&&m.content.trim())messageActions.append(saveResultButton({text:visibleWorkflowText(m.content)}));messageActions.classList.add('assistant-result-actions')}
     item.append(head);
     const refs=cleanAttachmentRefs(m.attachmentRefs),originalMedia=refs.some(r=>r.kind!=='text');
     if(m.images?.length&&!originalMedia){
@@ -2012,20 +3075,29 @@ function drawConversation(log,c,prompt){
     if(m.fileText){const details=element('details',undefined,'attached-text');details.append(element('summary',(m.filename||'Текстовый файл')+' · текстовый контекст'),element('pre',m.fileText));item.append(details)}
     else if(m.hadImage&&!refs.length&&!m.images?.length)item.append(element('div','Вложение из предыдущего сеанса не сохранено в историю.','attachment-note'));
     for(const ref of refs)item.append(attachmentCard(ref));
-if(m.webSources?.length){const sources=element('details',undefined,'attached-text');sources.append(element('summary',m.webSources.length+' веб-источника'));for(const s of m.webSources){const link=element('a',s.title);link.href=s.url;link.target='_blank';link.rel='noopener noreferrer';const p=element('p');p.append(link);sources.append(p)}item.append(sources)}if(m.context?.webSources?.length){const context=element('details',undefined,'attached-text');context.append(element('summary','Использованные веб-источники · '+m.context.webSources.length));for(const source of m.context.webSources){const p=element('p',String(source.title||source.url)+(source.truncated?' · сокращён':''));context.append(p)}item.append(context)}if(m.context?.attachments?.length){const receipt=element('details',undefined,'attachment-receipt');const visualCount=m.context.attachments.filter(a=>a.visual).length,ocrCount=m.context.attachments.filter(a=>!a.visual&&a.ocr==='read').length,omittedCount=m.context.attachments.length-visualCount-ocrCount;receipt.append(element('summary','Вложения · '+[visualCount?'изображения: '+visualCount:'',ocrCount?'только распознавание: '+ocrCount:'',omittedCount?'не прочитано: '+omittedCount:''].filter(Boolean).join(' · ')));for(const a of m.context.attachments)receipt.append(element('p',(a.visual?'Изображение передано модели':a.ocr==='read'?'Передан только OCR-текст':'Изображение не прочитано')+' · '+({read:'OCR прочитал текст','no-text':'текст OCR не найден',error:'OCR не смог прочитать',unavailable:'OCR недоступен'}[a.ocr]||'OCR неизвестен')+(a.truncated?' · сокращён':'')));if(m.context.omittedImages)receipt.append(element('p','Часть старых изображений не вошла в контекст'));item.append(receipt)}if(m.context?.files?.length){const context=element('details',undefined,'attached-text');context.append(element('summary','Файлы проекта · '+m.context.files.length));for(const f of m.context.files)context.append(element('p',String(f.path)+(f.truncated?' · сокращён':'')));if(m.context.omitted)context.append(element('p','Часть контекста пропущена'));item.append(context)}if(m.role==='assistant')item.append(formattedText(m.content,{projectId:c.projectId,chatAnswer:true}));
+if(m.webSources?.length){const sources=element('details',undefined,'attached-text');sources.append(element('summary',m.webSources.length+' веб-источника'));for(const s of m.webSources){const link=element('a',s.title);link.href=s.url;link.target='_blank';link.rel='noopener noreferrer';const p=element('p');p.append(link);sources.append(p)}item.append(sources)}if(m.context?.webSources?.length){const context=element('details',undefined,'attached-text');context.append(element('summary','Использованные веб-источники · '+m.context.webSources.length));for(const source of m.context.webSources){const p=element('p',String(source.title||source.url)+(source.truncated?' · сокращён':''));context.append(p)}item.append(context)}if(m.context?.attachments?.length){const receipt=element('details',undefined,'attachment-receipt');const visualCount=m.context.attachments.filter(a=>a.visual).length,ocrCount=m.context.attachments.filter(a=>!a.visual&&a.ocr==='read').length,omittedCount=m.context.attachments.length-visualCount-ocrCount;receipt.append(element('summary','Вложения · '+[visualCount?'изображения: '+visualCount:'',ocrCount?'только распознавание: '+ocrCount:'',omittedCount?'не прочитано: '+omittedCount:''].filter(Boolean).join(' · ')));for(const a of m.context.attachments)receipt.append(element('p',(a.via==='vision-transcription'?(a.verified?(a.verification==='two-vision'?('Две модели зрения независимо согласились; '+(a.ocrDiffered?'OCR отличался':'OCR не смог прочитать условие')):'Условие прочитано моделью зрения и сверено с OCR'):'Модель зрения прочитала фото; условие не сверено')+(a.recognizedBy?' · '+a.recognizedBy:'')+(a.secondRecognizedBy?' + '+a.secondRecognizedBy:''):a.via==='ocr-only'?'Только OCR; условие не сверено':a.visual?'Изображение передано модели':a.ocr==='read'?'Передан только OCR-текст':'Изображение не прочитано')+' · '+({read:'OCR прочитал текст','no-text':'текст OCR не найден',error:'OCR не смог прочитать',unavailable:'OCR недоступен'}[a.ocr]||'OCR неизвестен')+(a.truncated?' · сокращён':'')));if(m.context.omittedImages)receipt.append(element('p','Часть старых изображений не вошла в контекст'));item.append(receipt)}if(m.context?.files?.length){const context=element('details',undefined,'attached-text');context.append(element('summary','Файлы проекта · '+m.context.files.length));for(const f of m.context.files)context.append(element('p',String(f.path)+(f.truncated?' · сокращён':'')));if(m.context.omitted)context.append(element('p','Часть контекста пропущена'));item.append(context)}if(m.role==='assistant'&&m.context?.photoGrounding?.verified&&typeof m.context.photoGrounding.transcription==='string'&&m.context.photoGrounding.transcription.trim()){const evidence=element('details',undefined,'attached-text photo-grounding-evidence');evidence.open=true;evidence.append(element('summary','Сверенное условие с фотографии'),element('pre',m.context.photoGrounding.transcription.slice(0,4000)));item.append(evidence)}if(m.role==='assistant')item.append(formattedText(m.content,{projectId:c.projectId,chatAnswer:true,onChartChange:(index,spec)=>saveEditedChart(c,m,index,spec)}));
     else item.append(userMathContent(m.content));
-    if(previousCount>=0&&previousCount<c.messages.length&&m===c.messages.at(-1))item.classList.add('message-arrival');log.append(item);
+    const interrupted=m.role==='assistant'&&['cancelled','error'].includes(m.outputInterrupted),limited=m.role==='assistant'&&m.outputTruncated===true;
+    if(interrupted||limited){
+      const localContinuation=['chat','visual'].includes(c.chatMode),last=m===c.messages.at(-1),continuation='Продолжи с места остановки.';
+      const detail=interrupted?((m.outputInterrupted==='cancelled'?'Генерация остановлена пользователем.':'Генерация прервалась из-за ошибки.')+' Полученная часть ответа сохранена.') : (m.continuationLimit?({segments:'Автоматическое продолжение достигло допустимого числа частей.',time:'Автоматическое продолжение достигло общего лимита времени.',context:'Контекст модели заполнен; автоматическое продолжение остановлено.',size:'Достигнут максимальный размер ответа.', 'no-progress':'Модель повторяет текст; автоматическое продолжение остановлено.'}[m.continuationLimit]||'Достигнут предел автоматического продолжения.'):'Ответ остановлен на лимите токенов.');
+      const guidance=localContinuation&&last?' Чтобы продолжить, напишите «Продолжи с места остановки».':c.chatMode==='online'&&last?' Онлайн AI не получает историю автоматически: для продолжения добавьте нужный фрагмент вручную.':'';
+      const warning=element('p',detail+guidance,'attachment-note '+(interrupted?'chat-output-interrupted':'chat-output-limit'));warning.setAttribute('role','note');item.append(warning);
+      if(localContinuation&&last&&!c.pending){const resume=element('button','Продолжить ответ','ghost small-button chat-continue-answer');resume.type='button';resume.title='Вставить запрос в поле ввода, не отправляя его';resume.onclick=async()=>{if(c.pending||!['chat','visual'].includes(c.chatMode)||c.messages.at(-1)!==m)return;const previous=c.draft;if(previous.trim()||draftFiles(c).length||c.sources?.length){if(!await confirmAction('Добавить продолжение к черновику?','Текущий текст и вложения сохранятся. Просьба продолжить ответ будет добавлена в поле ввода без отправки.'))return;if(c.pending||activeChatId!==c.id||c.messages.at(-1)!==m||c.draft!==previous)return}c.draft=previous.trim()?previous.trimEnd()+'\n\n'+continuation:continuation;saveChats(false);activeChatView?.setDraft(c.draft);prompt.focus()};item.append(resume)}
+    }
+    if(m.role==='assistant'){if(messageActions.childElementCount)item.append(messageActions);const label=messageStatsLabel(m.stats);if(label)item.append(element('p',label,'chat-message-stats'))}
+    if(previousCount>=0&&previousCount<c.messages.length&&m===c.messages.at(-1)){item.classList.add('message-arrival');window.StudioChatStreamMotion?.decorate(item,replacingLive)}log.append(item);
   }
   if(c.pending){const p=element('div',undefined,'generating');p.append(element('span',undefined,'spinner'),element('span',c.status||'Подготовка ответа…'));p.setAttribute('role','status');log.append(p);updateLiveConversation(log,c)}
   if(wasNearBottom||(c.pending&&c.messages.length>previousCount&&c.messages.at(-1)?.role==='user'))log.scrollTop=log.scrollHeight;else log.scrollTop=previousScroll;setupChatAttachmentPreviews(log);
 }
 function exportChat(c){
-  const body='# '+c.title+'\n\n'+c.messages.map(m=>'## '+(m.role==='user'?'Вы':modelLabel(m.model||c.model))+'\n\n'+m.content).join('\n\n');
+  const body='# '+c.title+'\n\n'+c.messages.map(m=>'## '+(m.role==='user'?'Вы':modelLabel(m.model||c.model))+'\n\n'+m.content+(m.outputTruncated===true?'\n\n[Ответ остановлен на лимите токенов]':'')+(['cancelled','error'].includes(m.outputInterrupted)?'\n\n[Незавершённый ответ — генерация прервана]':'')).join('\n\n');
   const url=URL.createObjectURL(new Blob([body],{type:'text/markdown;charset=utf-8'}));
   const link=element('a');link.href=url;link.download=c.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,60)+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 
-let historyShowArchived=false;
+let historyShowArchived=getSetting('studioHistoryArchiveOpen','no')==='yes',historyPinnedOpen=getSetting('studioHistoryPinnedOpen','yes')!=='no',historyContextBusy=false;
 function chatMenuDialog(chat){
   return new Promise(resolve=>{
     const dlg=element('dialog',undefined,'chat-action-dialog'),head=element('div',undefined,'chat-dialog-head'),intro=element('div'),close=element('button','×','ghost chat-dialog-close');dlg.setAttribute('aria-label','Действия с чатом');close.type='button';close.setAttribute('aria-label','Закрыть действия');
@@ -2054,37 +3126,79 @@ async function openChatActions(chat,trigger){
   if(action==='pin'){chat.pinned=!chat.pinned;updateChat(chat)}
   else if(action==='rename'){const value=await renameChatDialog(chat.title);if(value!==null&&chatSessions.includes(chat)){chat.title=value;updateChat(chat)}}
   else if(action==='context'){const selected=await chatContextDialog(chat);if(selected!==null&&!chat.pending&&chatSessions.includes(chat)){chat.selectedFiles=selected;updateChat(chat)}}else if(action==='project'&&!chat.pending){const p=await chatProjectDialog(chat);if(p&&chatSessions.includes(chat)&&!chat.pending&&p.id!==(chat.projectId||'')){if(p.id){chat.projectId=p.id;chat.projectName=String(p.name||'Проект').slice(0,100);chat.selectedFiles=[]}else{delete chat.projectId;delete chat.projectName;delete chat.selectedFiles}updateChat(chat)}}
-  else if(action==='archive'&&!chat.pending){chat.archived=!chat.archived;if(!chat.archived)historyShowArchived=false;updateChat(chat)}
+  else if(action==='archive'&&!chat.pending){chat.archived=!chat.archived;updateChat(chat)}
   else if(action==='export'&&chat.messages.length)exportChat(chat);
-  else if(action==='delete'&&!chat.pending){if(await confirmAction('Удалить чат?', 'Диалог «'+chat.title+'» будет удалён из истории. Файлы проекта и результаты на ПК не удаляются.')&&chatSessions.includes(chat)&&!chat.pending){setDraftFiles(chat,[]);chatSessions=chatSessions.filter(x=>x!==chat);if(activeChatId===chat.id)activeChatId=(chatSessions.filter(x=>!x.archived).sort((a,b)=>b.updated-a.updated)[0]||chatSessions[0])?.id||'';saveChats();if(current==='chat')render()}}
+  else if(action==='delete'&&!chat.pending){if(await confirmAction('Удалить чат?', 'Диалог «'+chat.title+'» будет удалён из истории. Файлы проекта и результаты на ПК не удаляются.')&&chatSessions.includes(chat)&&!chat.pending){if(syncEnabled()){syncDeleted.add(chat.id);syncRememberBase()}setDraftFiles(chat,[]);chatSessions=chatSessions.filter(x=>x!==chat);if(activeChatId===chat.id)activeChatId=(chatSessions.filter(x=>!x.archived).sort((a,b)=>b.updated-a.updated)[0]||chatSessions[0])?.id||'';saveChats();if(current==='chat')render()}}
   if(trigger?.isConnected&&!trigger.closest('[inert]'))trigger.focus();else document.querySelector('.chat-active-menu')?.focus()
 }
+function projectChatVisible(c){return !c.projectId||window.LocalAIProjects?.isVisible(c.projectId)!==false}
 function makeChatHistory(container,c){
-  const scroll=container.querySelector('.history-items')?.scrollTop||0,searchFocused=document.activeElement===container.querySelector('.history-search'),projectSidebar=container.querySelector('.px-sidebar-projects');container.replaceChildren();
+  const previousItems=container.querySelector('.history-items'),scroll=previousItems?.scrollTop||0,searchFocused=document.activeElement===container.querySelector('.history-search'),projectSidebar=container.querySelector('.px-sidebar-projects');container.replaceChildren();
   const top=element('div',undefined,'history-top'),label=element('div',undefined,'history-label');label.append(element('strong','История чатов'),element('small',syncLabel,'sync-status'));
-  const plus=element('button','＋','icon-button');plus.title='Новый чат';plus.setAttribute('aria-label','Новый чат');plus.onclick=()=>{if(newChat())render()};top.append(label,plus);container.append(top);
-  const sync=element('button',syncEnabled()?(syncBlocked?'Разрешить конфликт':'Синхронизация ✓'):'На все устройства','ghost small-button sync-button');sync.setAttribute('aria-pressed',String(syncEnabled()));sync.title='Синхронизация истории на компьютере с Studio';sync.onclick=async()=>{await activeChatView?.prepareAction?.();await historySyncClick()};container.append(sync);
-
-  if(projectSidebar)container.append(projectSidebar);else if(window.LocalAIProjects?.renderSidebar)window.LocalAIProjects.renderSidebar(container,{api,selected:()=>c.projectId||'',onCatalog:projects=>{const names=new Map(projects.map(p=>[p.id,String(p.name||'Проект').slice(0,100)]));let changed=false;for(const chat of chatSessions)if(names.has(chat.projectId)&&chat.projectName!==names.get(chat.projectId)){chat.projectName=names.get(chat.projectId);changed=true}if(changed){saveChats(false);activeChatView?.history?.();activeChatView?.update?.()}},onChoose:p=>{const x=chatSessions.filter(x=>x.projectId===p.id&&!x.archived).sort((a,b)=>b.updated-a.updated)[0];if(x){const renamed=x.projectName!==p.name;if(renamed)x.projectName=String(p.name||'Проект').slice(0,100);if(x.id===activeChatId&&!renamed)return;activeChatId=x.id;saveChats();render()}else openProjectChat(p)},onNew:p=>openProjectChat(p),onManage:()=>go('projects')});
+  const sync=element('button',undefined,'ghost icon-button sync-button');sync.type='button';sync.append(icon('refresh'));sync.setAttribute('aria-label','Обновить историю');sync.title=syncLabel;sync.onclick=async()=>{await activeChatView?.prepareAction?.();await historySyncClick()};
+  top.append(label,sync);container.append(top);
   const search=element('input');search.type='search';search.placeholder='Поиск диалогов';search.setAttribute('aria-label','Поиск диалогов');search.className='history-search';search.value=historyQuery;container.append(search);
-  const archive=iconButtonText('Архив · '+chatSessions.filter(x=>x.archived).length,'files','ghost history-archive-toggle');archive.setAttribute('aria-pressed',String(historyShowArchived));archive.classList.toggle('active',historyShowArchived);container.append(archive);
-  const items=element('div',undefined,'history-items');
+  const plus=iconButtonText('Новый чат','plus','ghost history-new-chat');plus.title='Создать обычный чат';plus.setAttribute('aria-label','Новый чат');plus.onclick=()=>{const fresh=newChat();if(!fresh)return;render();requestAnimationFrame(()=>{if(activeChatId!==fresh.id)return;const row=document.querySelector('[data-chat-id="'+CSS.escape(fresh.id)+'"]');if(row&&row.getClientRects().length)row.scrollIntoView({block:'nearest',behavior:motionAllowed()?'smooth':'auto'})})};container.append(plus);
+  const items=element('div',undefined,'history-items');container.append(items);
+
   function rowFor(x){
-    const wrapper=element('div',undefined,'history-row'+(x.id===activeChatId?' active':'')),row=element('button',undefined,'history-item'+(x.id===activeChatId?' active':''));row.title=x.title;row.setAttribute('aria-current',x.id===activeChatId?'true':'false');
-    row.append(element('span',x.pending?'◌':x.pinned?'✳':'◇','history-icon'),element('span',x.title,'history-title'));
-    row.onclick=()=>{activeChatId=x.id;saveChats();render()};const menu=element('button','···','ghost history-row-menu');menu.type='button';menu.setAttribute('aria-label','Действия: '+x.title);menu.title='Действия с чатом';menu.onclick=()=>void openChatActions(x,menu);wrapper.append(row,menu);return wrapper
+    const wrapper=element('div',undefined,'history-row'+(x.id===activeChatId?' active':'')),row=element('button',undefined,'history-item'+(x.id===activeChatId?' active':''));
+    row.type='button';row.title=x.title+' · Действия: правая кнопка или долгое нажатие';row.dataset.chatId=x.id;row.setAttribute('aria-current',x.id===activeChatId?'true':'false');row.setAttribute('aria-haspopup','dialog');row.setAttribute('aria-keyshortcuts','Shift+F10 ContextMenu');
+    const title=element('span',undefined,'history-title'),term=historyQuery.trim(),offset=term?x.title.toLocaleLowerCase('ru').indexOf(term.toLocaleLowerCase('ru')):-1;
+    if(offset>=0){title.append(document.createTextNode(x.title.slice(0,offset)),element('mark',x.title.slice(offset,offset+term.length)),document.createTextNode(x.title.slice(offset+term.length)))}else title.textContent=x.title;
+    row.append(element('span',x.pending?'◌':x.pinned&&!x.archived?'✳':'◇','history-icon'),title);
+    let timer=0,touch=null,suppressUntil=0,gestureQueued=false;
+    function cancel(){clearTimeout(timer);timer=0;touch=null;row.classList.remove('history-long-press')}
+    function actions(e){e?.preventDefault();e?.stopPropagation();cancel();suppressUntil=Date.now()+750;if(historyContextBusy||document.querySelector('.chat-action-dialog[open]'))return;const target=chatSessions.find(chat=>chat.id===x.id);if(!target)return;historyContextBusy=true;void openChatActions(target,row).finally(()=>{historyContextBusy=false})}
+    // Wait for the original finger to lift before showing a modal: otherwise
+    // its release can activate an unrelated action underneath the finger.
+    function held(){if(!touch||!row.isConnected)return;touch.held=true;row.classList.add('history-long-press');clearTimeout(timer)}
+    row.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();if(gestureQueued)return;if(touch){held();return}actions(e)});
+    row.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')actions(e)});
+    row.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||e.button!==0||!e.isPrimary)return;cancel();touch={id:e.pointerId,x:e.clientX,y:e.clientY,held:false};timer=setTimeout(held,520)});
+    row.addEventListener('pointermove',e=>{if(touch?.id===e.pointerId&&Math.hypot(e.clientX-touch.x,e.clientY-touch.y)>10)cancel()});
+    row.addEventListener('pointerup',e=>{if(touch?.id!==e.pointerId)return;const long=touch.held;cancel();if(!long)return;e.preventDefault();suppressUntil=Date.now()+750;gestureQueued=true;setTimeout(()=>{gestureQueued=false;actions()},150)});
+    for(const type of ['pointercancel','pointerleave','lostpointercapture'])row.addEventListener(type,e=>{if(touch?.id===e.pointerId)cancel()});
+    row.onclick=e=>{if(Date.now()<suppressUntil||gestureQueued){e.preventDefault();e.stopPropagation();return}activeChatId=x.id;saveChats();render()};
+    wrapper.append(row);return wrapper;
   }
+  function disclosure(key,title,glyph,initial,setOpen){
+    const box=element('section',undefined,'history-disclosure'),toggle=iconButtonText(title,glyph,'ghost history-disclosure-toggle history-'+key+'-toggle'),count=element('span','0','history-disclosure-count'),arrow=icon('chevron');
+    arrow.classList.add('history-disclosure-arrow');toggle.append(count,arrow);
+    const fold=element('div',undefined,'history-disclosure-fold'),inner=element('div',undefined,'history-disclosure-inner'),list=element('div',undefined,'history-disclosure-list');list.id='history-'+key+'-list';inner.append(list);fold.append(inner);box.append(toggle,fold);
+    toggle.setAttribute('aria-controls',list.id);
+    function open(value){box.classList.toggle('expanded',value);toggle.setAttribute('aria-expanded',String(value));inner.inert=!value;inner.setAttribute('aria-hidden',String(!value));}
+    open(initial);toggle.onclick=()=>{const next=!box.classList.contains('expanded');setOpen(next);open(next)};
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(box.isConnected)box.classList.add('disclosure-ready')}));
+    return {box,list,count,open};
+  }
+  const pinned=disclosure('pinned','Закреплённые','pin',historyPinnedOpen,value=>{historyPinnedOpen=value;setSetting('studioHistoryPinnedOpen',value?'yes':'no')});
+  const archive=disclosure('archive','Архив','files',historyShowArchived,value=>{historyShowArchived=value;setSetting('studioHistoryArchiveOpen',value?'yes':'no')});
+  const normal=element('div',undefined,'history-normal-list'),unlistedProjects=element('div',undefined,'history-normal-list history-unlisted-projects'),noResults=element('p','Ничего не найдено.','history-empty history-no-results');items.append(pinned.box,normal);
+  const projectRoot=projectSidebar||(window.LocalAIProjects?.renderSidebar?.(items,{api,selected:()=>c.projectId||'',onVisibility:()=>{activeChatView?.history?.();const active=chatSessions.find(x=>x.id===activeChatId);if(active&&!projectChatVisible(active)&&!active.pending&&!active.draft?.trim()&&!draftFiles(active).length){const next=chatSessions.filter(x=>projectChatVisible(x)&&!x.archived).sort((a,b)=>b.updated-a.updated)[0];if(next){activeChatId=next.id;saveChats(false);queueMicrotask(()=>{if(current==='chat'&&activeChatId===next.id)render()})}else if(newChat())queueMicrotask(()=>{if(current==='chat')render()})}},onCatalog:projects=>{const names=new Map(projects.map(p=>[p.id,String(p.name||'Проект').slice(0,100)]));let changed=false;for(const chat of chatSessions)if(names.has(chat.projectId)&&chat.projectName!==names.get(chat.projectId)){chat.projectName=names.get(chat.projectId);changed=true}if(changed){saveChats(false);activeChatView?.history?.();activeChatView?.update?.()}},onChoose:p=>{const x=chatSessions.filter(x=>x.projectId===p.id&&!x.archived).sort((a,b)=>b.updated-a.updated)[0];if(x){const renamed=x.projectName!==p.name;if(renamed)x.projectName=String(p.name||'Проект').slice(0,100);if(x.id===activeChatId&&!renamed)return;activeChatId=x.id;saveChats();render()}else openProjectChat(p)},onNew:p=>openProjectChat(p),onManage:()=>go('projects')}));
+  if(projectRoot)items.append(projectRoot);items.append(unlistedProjects,archive.box,noResults);
   function drawItems(){
-    items.replaceChildren();const visible=chatSessions.slice().sort((a,b)=>b.updated-a.updated).filter(x=>x.title.toLowerCase().includes(historyQuery.toLowerCase())&&(!x.archived||historyShowArchived));
-    if(!visible.length){items.append(element('p','Нет диалогов по запросу.','history-empty'));return}
-    const groups=new Map(),add=(key,title,x)=>{if(!groups.has(key))groups.set(key,{title,items:[]});groups.get(key).items.push(x)};
-    for(const x of visible.filter(x=>x.pinned&&!x.archived))add('pinned','Закреплённые',x);
-    for(const x of visible.filter(x=>!x.pinned&&!x.archived))add(x.projectId?'project:'+x.projectId:'general',x.projectId?(x.projectName||'Проект'):'Диалоги',x);
-    for(const x of visible.filter(x=>x.archived))add('archive','Архив',x);
-    for(const group of groups.values()){items.append(element('div',group.title,'history-group-label'));for(const x of group.items)items.append(rowFor(x))}
+    const query=historyQuery.trim().toLocaleLowerCase('ru'),searching=!!query;
+    items.classList.toggle('history-searching',searching);
+    const all=chatSessions.slice().sort((a,b)=>b.updated-a.updated).filter(projectChatVisible);
+    const matches=x=>!query||String(x.title||'').toLocaleLowerCase('ru').includes(query)||String(x.projectName||'').toLocaleLowerCase('ru').includes(query)||x.messages.some(m=>String(m.content||'').toLocaleLowerCase('ru').includes(query));
+    const visible=all.filter(matches),pinnedRows=visible.filter(x=>x.pinned&&!x.archived),archiveRows=visible.filter(x=>x.archived),regular=visible.filter(x=>!x.pinned&&!x.archived),ordinary=regular.filter(x=>!x.projectId);
+    pinned.count.textContent=String(pinnedRows.length);archive.count.textContent=String(archiveRows.length);
+    pinned.box.hidden=!pinnedRows.length;archive.box.hidden=!archiveRows.length;normal.hidden=!ordinary.length;
+    pinned.list.replaceChildren(...pinnedRows.map(rowFor));archive.list.replaceChildren(...archiveRows.map(rowFor));normal.replaceChildren();
+    pinned.open(searching?pinnedRows.length>0:historyPinnedOpen);archive.open(searching?archiveRows.length>0:historyShowArchived);
+    if(ordinary.length)normal.append(element('div','Диалоги','history-group-label'),...ordinary.map(rowFor));
+    // Archive wins over pin; project chats are shown once, inside their own project.
+    const byProject=new Map();for(const x of regular.filter(x=>x.projectId)){if(!byProject.has(x.projectId))byProject.set(x.projectId,[]);byProject.get(x.projectId).push(x)}
+    const projectView=projectRoot?.setHistoryView?.({query,byProject,renderChat:rowFor,activeChatId,onCatalogChange:()=>{if(items.isConnected)drawItems()}})||{known:new Set(),matches:0};
+    // If a project was archived/deleted or the catalog is temporarily offline,
+    // its existing chat history remains accessible instead of disappearing.
+    unlistedProjects.replaceChildren();for(const [id,chats] of byProject){if(projectView.known.has(id))continue;const group=disclosure('project-'+id,'Проект: '+(chats[0].projectName||'Проект'),'projects',true,()=>{});group.count.textContent=String(chats.length);group.list.append(...chats.map(rowFor));unlistedProjects.append(group.box)}
+    unlistedProjects.hidden=!unlistedProjects.children.length;
+    noResults.hidden=!searching||!!visible.length||!!projectView.matches;
   }
-  archive.onclick=()=>{historyShowArchived=!historyShowArchived;archive.setAttribute('aria-pressed',String(historyShowArchived));archive.classList.toggle('active',historyShowArchived);drawItems()};search.oninput=()=>{historyQuery=search.value;drawItems()};drawItems();container.append(items);
-  container.append(element('p',syncEnabled()?'Текст сохраняется на ПК при синхронизации, вложения не сохраняются.':'История хранится в этой вкладке, очищается при выходе. Синхронизация отключена.','history-privacy'));items.scrollTop=scroll;if(searchFocused&&!container.inert)search.focus()
+  search.oninput=()=>{historyQuery=search.value;items.scrollTop=0;drawItems()};drawItems();
+  container.append(element('p','Общая история хранится на сервере Studio.','history-privacy'));items.scrollTop=scroll;if(searchFocused&&!container.inert)search.focus()
 }
 
 function renameChatDialog(value){
@@ -2215,9 +3329,12 @@ async function trackChat(c,initial){
     if(!job||!key||!chatSessions.includes(c))return;
     if(c.voiceTask||job.kind==='transcription'&&job.request?.historyScope==='chat'){const voice=c.voiceTask;voiceModel=voice?.model||c.model;if(job.state==='done'&&String(job.result?.text||'').trim()){const recognized=String(job.result.text).trim();c.draft=[c.draft.trim(),recognized].filter(Boolean).join('\n\n').slice(0,100000);c.status='Речь распознана. Текст в поле запроса.';c.error='';sendVoiceAfter=!!voice?.autoSend&&activeChatId===c.id&&current==='chat';if(activeChatId===c.id&&activeChatView?.id===renderId)activeChatView.setDraft?.(c.draft)}else{c.error=job.state==='cancelled'?'':String(job.error||'Не удалось распознать речь');c.status=job.state==='cancelled'?'Распознавание остановлено':'Речь не распознана'}c.voiceTask=null;c.updated=Date.now();c.retry=false;}else if(job.state==='done'||(job.kind==='workflow'&&workflowChatText(job))){
       const value=job.result||{};
-      if(!c.messages.some(m=>m.role==='assistant'&&m.jobId===job.id))c.messages.push({role:'assistant',content:job.kind==='workflow'||value.file?workflowChatText(job):String(value.text??''),model:job.kind==='workflow'||value.file?(job.result?.planSource==='calculator'?'local-exact-calculator':job.result?.planSource==='direct_media'?(job.result?.steps?.find(s=>s.state==='done')?.actualLabel||job.result?.steps?.find(s=>s.state==='done')?.result?.speech?.voice||job.result?.steps?.find(s=>s.state==='done')?.selection?.label||job.result?.steps?.find(s=>s.state==='done')?.actualModel||job.model||c.model):job.result?.analyzer?.id||job.model||c.model):c.model,jobId:job.id,context:value.context});
-      c.status=value.tokens?value.tokens+' токенов · '+Number(value.seconds||0).toFixed(1)+' сек.':'Ответ готов';
+      if(!c.messages.some(m=>m.role==='assistant'&&m.jobId===job.id))c.messages.push({role:'assistant',content:window.StudioChart3D?.attachSurface(job.kind==='workflow'||value.file?workflowChatText(job):String(value.text??''),c.messages.findLast(m=>m.role==='user')?.content)??(job.kind==='workflow'||value.file?workflowChatText(job):String(value.text??'')),model:job.kind==='workflow'||value.file?(job.result?.planSource==='calculator'?'local-exact-calculator':job.result?.planSource==='direct_media'?(job.result?.steps?.find(s=>s.state==='done')?.actualLabel||job.result?.steps?.find(s=>s.state==='done')?.result?.speech?.voice||job.result?.steps?.find(s=>s.state==='done')?.selection?.label||job.result?.steps?.find(s=>s.state==='done')?.actualModel||job.model||c.model):job.result?.analyzer?.id||job.model||c.model):job.model==='local-exact-calculator'?job.model:c.model,jobId:job.id,context:value.context,stats:cleanMessageStats({tokens:value.tokens,seconds:value.seconds}),...(value.finishReason==='length'?{outputTruncated:true,...(['segments','time','context','size','no-progress'].includes(value.continuationLimit)?{continuationLimit:value.continuationLimit}:{})}:{})});
+      c.status=job.model==='local-exact-calculator'?'Вычислено точно · без запуска модели':value.finishReason==='length'?'Ответ достиг лимита токенов':value.tokens?value.tokens+' токенов · '+Number(value.seconds||0).toFixed(1)+' сек.':'Ответ готов';
       c.updated=Date.now();c.error='';c.retry=false;
+    }else if(job.kind==='chat'&&['cancelled','error'].includes(job.state)&&job.result?.interrupted===job.state&&typeof job.result.text==='string'&&job.result.text.trim()){
+      if(!c.messages.some(m=>m.role==='assistant'&&m.jobId===job.id))c.messages.push({role:'assistant',content:job.result.text,model:job.model||c.model,jobId:job.id,stats:cleanMessageStats({tokens:job.result.tokens,seconds:job.result.seconds}),outputInterrupted:job.state});
+      c.status=job.state==='cancelled'?'Генерация остановлена · часть сохранена':'Генерация прервалась · часть сохранена';c.error=job.state==='error'?String(job.error||'Ошибка генерации'):'';c.updated=Date.now();c.retry=false;
     }else{
       c.error=job.state==='cancelled'?'':String(job.error||stateLabels[job.state]||'Задача остановлена');
       c.status=job.state==='cancelled'?'Генерация остановлена':'Не удалось получить ответ';c.retry=true;
@@ -2230,44 +3347,36 @@ async function trackChat(c,initial){
 }
 
 async function sendChat(c,model,visionFile,retry=false){
-  if(c.pending||!model&&!['quick','deep','image','online'].includes(c.chatMode))return;if(c.chatMode==='online')return sendOnlineChat(c);
+  const latestText=retry?c.messages.findLast(m=>m.role==='user')?.content:c.draft;const execution=chatExecutionMode(c,latestText);const workflow=['quick','deep'].includes(execution);if(c.pending||!model&&execution==='chat')return;if(execution==='online')return sendOnlineChat(c);
   c.pending=true;delete c.live;c.error='';c.status='Подготовка…';c.retry=false;if(!retry||!c.uncertain){c.requestId='';c.uncertain=false}updateChat(c);
   try{
     if(!retry){
       const attachments=Array.isArray(visionFile)?visionFile:visionFile?[visionFile]:[];const value=c.draft.trim()||(attachments.length?'Проанализируй приложенные файлы.':'');
-      if(['quick','deep','image'].includes(c.chatMode)&&value.length>(attachments.some(f=>fileKind(f)!=='text')?2500:4000))throw new Error('В аналитике не более '+(attachments.some(f=>fileKind(f)!=='text')?2500:4000)+' символов');
+      if(workflow&&value.length>(attachments.some(f=>fileKind(f)!=='text')?2500:4000))throw new Error('В аналитике не более '+(attachments.some(f=>fileKind(f)!=='text')?2500:4000)+' символов');
       if(!value)throw new Error('Введите сообщение');
       if(value.length>100000)throw new Error('Сообщение превышает 100 000 символов');
-      const message={role:'user',content:value};if(c.sources?.length){message.webSources=cleanSources(c.sources);message.hadImage=true}
+      const message={role:'user',content:value,origin:await requestOrigin()};if(c.sources?.length){message.webSources=cleanSources(c.sources);message.hadImage=true}
       if(c.messages.length>=99)throw Error('Достигнут лимит сообщений');
-      if(attachments.length){for(const f of attachments)normalizedFile(f);let prepared;try{prepared=await prepareChatFiles(attachments,{workflow:['quick','deep','image'].includes(c.chatMode)})}catch(e){let saved=0;for(const f of attachments){try{await storeChatAttachment(f,c);saved++}catch{}}throw Error(e.message+(saved?' Оригиналов сохранено на ПК: '+saved+'; их можно найти в общих файлах или вложениях проекта.':'')+' Запрос модели не отправлен.');}if(prepared.text.length>64000||value.length+prepared.text.length+512>100000)throw Error('Суммарный текст вложений слишком большой');if(prepared.text){message.fileText=prepared.text;message.filename=attachments.map(f=>f.name).join(', ').slice(0,160)}if(prepared.images.length){message.images=prepared.images;message.mime='image/jpeg'}message.mediaHint=prepared.note;message.attachmentRefs=[];for(const f of attachments){c.status='Сохраняем на ПК: '+f.name;updateChat(c);message.attachmentRefs.push(await storeChatAttachment(f,c))}message.hadImage=true;}
+      if(attachments.length){for(const f of attachments)normalizedFile(f);let prepared;try{prepared=await prepareChatFiles(attachments,{workflow})}catch(e){let saved=0;for(const f of attachments){try{await storeChatAttachment(f,c);saved++}catch{}}throw Error(e.message+(saved?' Оригиналов сохранено на ПК: '+saved+'; их можно найти в общих файлах или вложениях проекта.':'')+' Запрос модели не отправлен.');}if(prepared.text.length>64000||value.length+prepared.text.length+512>100000)throw Error('Суммарный текст вложений слишком большой');if(prepared.text){message.fileText=prepared.text;message.filename=attachments.map(f=>f.name).join(', ').slice(0,160)}if(prepared.images.length){message.images=prepared.images;message.mime='image/jpeg'}message.mediaHint=prepared.note;message.attachmentRefs=[];for(const f of attachments){c.status='Сохраняем на ПК: '+f.name;updateChat(c);message.attachmentRefs.push(await storeChatAttachment(f,c))}message.hadImage=true;}
       if(c.messages.length>=99)throw new Error('Диалог достиг предела контекста (100 сообщений). Создайте новый чат.');
       c.messages.push(message);if(c.messages.length===1)c.title=chatTitleFromPrompt(value);
       c.draft='';setDraftFiles(c,[]);c.sources=[];c.updated=Date.now();
       if(activeChatId===c.id&&current==='chat'&&activeChatView?.id===renderId)activeChatView.clearDraft();
     }
+    if(execution==='surface'){const spec=window.StudioChart3D.standaloneSurface(latestText);if(!spec)throw Error('Не удалось прочитать формулу поверхности.');c.messages.push({role:'assistant',content:'3D-поверхность построена локально по заданной формуле. Можно вращать, менять уравнение и диапазоны.\n\n'+chartBlock(spec),model:'local-exact-calculator'});c.pending=false;c.uncertain=false;c.requestId='';c.updated=Date.now();c.status='';updateChat(c);return}
     c.model=model;
-    await rehydrateChatAttachments(c,['quick','deep','image'].includes(c.chatMode));
-    if(c.chatMode==='image'){
-      const latest=c.messages.findLast(x=>x.role==='user'),prior=c.messages.slice(-12).findLast(x=>x.role==='user'&&x.images?.length);
-      const m=latest?.images?.length?latest:prior,raw=String(latest?.content||'');
-      let prompt=raw;if(latest?.fileText)prompt+='\n\n'+latest.fileText.slice(0,Math.max(0,5000-raw.length));
-      const image=m?.images?.[0],video=/(?:создай|сделай|генерир|generate|make).*?(?:видео|ролик|video)/i.test(raw);if(video&&image)throw Error('Прямой локальный видеорежим пока поддерживает только текстовое описание, а не анимацию загруженного фото. Убери вложение или выбери другой инструмент.');
-      c.requestId=validChatJobId(c.requestId)||crypto.randomUUID();c.uncertain=true;
-      const payload={historyScope:'chat',clientRequestId:c.requestId,task:video?'video':image?'edit':'image',quality:c.reasoning?'quality':'balanced',prompt:prompt.slice(0,8000),...(image?{file:'data:image/jpeg;base64,'+image,extension:'jpg'}:{})};
-      updateChat(c);const job=await api('/assistant/jobs',{method:'POST',body:JSON.stringify(payload)});await trackChat(c,job);return;
-    }
-    if(['quick','deep'].includes(c.chatMode)){
-      const latest=c.messages.findLast(x=>x.role==='user');const prior=c.messages.slice(-12).findLast(x=>x.role==='user'&&(x.images?.length||x.fileText));const m=latest?.images?.length||latest?.fileText?latest:prior?{...prior,content:latest?.content}:latest;let p=String(latest?.content||'');if(m?.mediaHint)p+='\n\n'+m.mediaHint;if(c.chatMode==='image')p='Создай изображение: '+p;
+    await rehydrateChatAttachments(c,workflow);
+    if(workflow){
+      const latest=c.messages.findLast(x=>x.role==='user');const prior=c.messages.slice(-12).findLast(x=>x.role==='user'&&(x.images?.length||x.fileText));const direct=window.StudioChatIntent?.explicitMediaIntent(latest?.content);const m=direct?latest:latest?.images?.length||latest?.fileText?latest:prior?{...prior,content:latest?.content}:latest;let p=String(latest?.content||'');if(m?.mediaHint)p+='\n\n'+m.mediaHint;
       if(m?.fileText){const remaining=Math.max(0,3900-p.length);p+='\n\n[Текст файла '+String(m.filename||'').slice(0,60)+'] '+m.fileText.slice(0,Math.max(0,remaining-100));}
       if(m?.webSources?.length){const remaining=Math.max(0,3900-p.length);p+=sourceContext(m.webSources).slice(0,remaining);}
       const history=c.messages.slice(0,-1).slice(-4).map(x=>x.role+': '+String(x.role==='assistant'?visibleWorkflowText(x.content):x.content).slice(0,350)).join('\n');if(history&&!m?.images?.length&&p.length<3000)p+='\n\n[Предыдущий диалог] '+history.slice(0,Math.min(800,3900-p.length));
       c.requestId=validChatJobId(c.requestId)||crypto.randomUUID();c.uncertain=true;
-      const latestMedia=cleanAttachmentRefs(latest?.attachmentRefs).filter(r=>r.kind!=='text');const payload={historyScope:'chat',clientRequestId:c.requestId,mode:c.chatMode==='deep'?'deep':'quick',priority:c.reasoning?'quality':'balanced',prompt:p.slice(0,m?.images?.length?2500:4000),userPrompt:String(latest?.content||'').slice(0,m?.images?.length?2500:4000),mediaAttachmentCount:latestMedia.length,...(latestMedia.length===1?{mediaAttachment:latestMedia[0]}:{}),...(m?.images?.length?{image:m.images[0]}:{}),...(c.projectId?{projectId:c.projectId,selectedFiles:c.selectedFiles||[]}:{} )};
+      const latestMedia=cleanAttachmentRefs(latest?.attachmentRefs).filter(r=>r.kind!=='text');const payload={historyScope:'chat',clientRequestId:c.requestId,mode:execution==='deep'?'deep':'quick',priority:c.reasoning?'quality':'balanced',prompt:p.slice(0,m?.images?.length?2500:4000),userPrompt:String(latest?.content||'').slice(0,m?.images?.length?2500:4000),mediaAttachmentCount:latestMedia.length,...(latestMedia.length===1?{mediaAttachment:latestMedia[0]}:{}),...(m?.images?.length?{image:m.images[0]}:{}),...(c.projectId?{projectId:c.projectId,selectedFiles:c.selectedFiles||[]}:{} )};
       updateChat(c);const job=await api('/workflow/jobs',{method:'POST',body:JSON.stringify(payload)});await trackChat(c,job);return;
     }
     c.requestId=validChatJobId(c.requestId)||crypto.randomUUID();
-    const payload={historyScope:'chat',clientRequestId:c.requestId,model,messages:c.messages.map(m=>({role:m.role,content:modelMessageContent(m),...(m.images?.length?{images:m.images}:{})})),async:true,reasoning:c.reasoning,...(c.chatMode==='visual'?{visualIntent:'chart'}:{}),webSources:c.messages.filter(m=>m.webSources?.length).at(-1)?.webSources||[],...(c.projectId?{projectId:c.projectId,selectedFiles:c.selectedFiles||[]}:{} )};
+    const payload={historyScope:'chat',clientRequestId:c.requestId,model,messages:c.messages.map(m=>({role:m.role,content:modelMessageContent(m),...(m.images?.length?{images:m.images}:{})})),async:true,reasoning:c.reasoning,useExactCalculator:getSetting('studioExactCalculator','on')==='on',...(window.StudioChart3D?.wantsSurface(latestText)?{visualIntent:'surface3d'}:window.StudioChatIntent?.chartIntent(latestText)?{visualIntent:'chart'}:{}),webSources:c.messages.filter(m=>m.webSources?.length).at(-1)?.webSources||[],...(c.projectId?{projectId:c.projectId,selectedFiles:c.selectedFiles||[]}:{} )};
     const body=JSON.stringify(payload);
     if(new Blob([body]).size>27*1024*1024)throw new Error('Слишком много данных в контексте. Создайте новый чат.');
     updateChat(c);
@@ -2278,24 +3387,25 @@ async function sendChat(c,model,visionFile,retry=false){
 }
 function resumeChats(){for(const c of chatSessions){if((c.jobId||c.pending&&c.requestId)&&!pendingJobs.has(c.id))void trackChat(c)}}
 function chat(id){
-  const c=currentChat();if(!c)return;activeChatId=c.id;saveChats();
+  const c=currentChat();if(!c)return;if(c.chatMode!=='online')c.chatMode=chatModeForUI(c.chatMode);activeChatId=c.id;saveChats();void requestOrigin();
   const shell=element('section',undefined,'chat-studio'),history=element('aside',undefined,'chat-history'),main=element('div',undefined,'chat-main');
-  const toolbar=element('div',undefined,'chat-toolbar'),identity=element('div',undefined,'chat-identity'),historyToggle=iconButtonText('История','chat','ghost chat-history-toggle'),newButton=iconButtonText('Новый','spark','ghost chat-new-toggle');
-  history.id='chat-history-panel';historyToggle.setAttribute('aria-controls',history.id);newButton.title='Новый чат';newButton.setAttribute('aria-label','Новый чат');newButton.onclick=()=>{const fresh=newChat();if(fresh){if(c.projectId)Object.assign(fresh,projectMeta(c),{chatMode:c.chatMode||'chat'});saveChats();render()}};
-  const name=element('h2',c.title),caption=element('div',c.projectId?'Проект: '+c.projectName+' · '+(c.selectedFiles?.length||0)+' файлов':'Локальный диалог · без облачных запросов','chat-caption');identity.append(name,caption);
+  const toolbar=element('div',undefined,'chat-toolbar'),identity=element('div',undefined,'chat-identity'),historyToggle=iconButtonText('История','chat','ghost chat-history-toggle');
+  history.id='chat-history-panel';historyToggle.setAttribute('aria-controls',history.id);historyToggle.setAttribute('aria-label','История чатов');
+  const name=element('h2',c.title),caption=element('div',c.projectId?'Проект: '+c.projectName+' · '+(c.selectedFiles?.length||0)+' файлов':'Локальный диалог · без облачных запросов','chat-caption');identity.append(name);caption.classList.add('chat-toolbar-status');const captionCopy=element('span',caption.textContent);caption.replaceChildren(captionCopy);
   const select=selectModel('chat');select.className='chat-model-select';
+  const preferred=defaultChatModel();if([...select.options].some(o=>o.value===preferred&&!o.disabled))select.value=preferred;
   if([...select.options].some(o=>o.value===c.model&&!o.disabled))select.value=c.model;
   if(select.value)c.model=select.value;
   select.hidden=true;select.setAttribute('aria-hidden','true');select.tabIndex=-1;
   const modelBadge=element('button',undefined,'ghost chat-model-trigger');modelBadge.type='button';modelBadge.setAttribute('aria-haspopup','dialog');modelBadge.setAttribute('aria-expanded','false');
   const modelDialog=element('dialog',undefined,'chat-model-dialog'),modelHead=element('div',undefined,'chat-dialog-head'),modelIntro=element('div');
-  modelIntro.append(element('h3','Выбор модели'),element('p','Локальные модели текста и кода'));
+  modelIntro.append(element('h3','Выбор модели'),element('p','Локальные и подключённые онлайн-модели'));
   const closeModel=element('button','×','ghost chat-dialog-close');closeModel.type='button';closeModel.setAttribute('aria-label','Закрыть выбор модели');closeModel.onclick=()=>modelDialog.close();modelHead.append(modelIntro,closeModel);
   const modelSearch=element('input');modelSearch.type='search';modelSearch.placeholder='Поиск модели';modelSearch.setAttribute('aria-label','Поиск модели');
   const modelListBox=element('div',undefined,'chat-model-list');modelListBox.setAttribute('role','group');modelListBox.setAttribute('aria-label','Модели диалога');
   const modelCount=element('p',undefined,'chat-model-count');modelCount.setAttribute('role','status');
   modelDialog.setAttribute('aria-label','Выбор модели');modelDialog.append(modelHead,modelSearch,modelCount,modelListBox,element('p','Размер — размер файлов, а не потребление ОЗУ. Проверка запуска не гарантирует качество ответа.','chat-model-note'));
-  const optionRows=new Map();let noModelMatches=null;
+  const optionRows=new Map();let noModelMatches=null,cloudSignature='';const cloudGroup=element('section',undefined,'chat-model-cloud-group');
   function drawModelOptions(resetScroll=false){
     const q=modelSearch.value.trim().toLowerCase(),available=models.filter(m=>m.kind==='chat'&&[m.label,m.id,m.description].join(' ').toLowerCase().includes(q)),wanted=new Set(available.map(m=>m.id));
     const top=modelListBox.getBoundingClientRect().top,anchor=!resetScroll&&[...modelListBox.querySelectorAll('.chat-model-option')].find(row=>row.getBoundingClientRect().bottom>top+1),anchorOffset=anchor?anchor.getBoundingClientRect().top:0;
@@ -2306,9 +3416,9 @@ function chat(id){
       let row=optionRows.get(m.id);if(!row){
         const option=element('button',undefined,'ghost chat-model-option');option.type='button';option.dataset.modelId=m.id;
         const symbol=element('span',undefined,'chat-model-symbol');symbol.append(icon('models'));const copy=element('span',undefined,'chat-model-copy'),mark=element('span',undefined,'chat-model-mark');option.append(symbol,copy,mark);
-        option.onclick=()=>{select.value=m.id;select.dispatchEvent(new Event('change'));modelDialog.close()};row={button:option,copy,mark,signature:'',selected:null};optionRows.set(m.id,row);
+        option.onclick=()=>{c.chatMode='chat';delete c.onlineChoice;modeSelect.value='chat';setSetting('studioLastChatMode','chat');select.value=m.id;select.dispatchEvent(new Event('change'));modelDialog.close()};row={button:option,copy,mark,signature:'',selected:null};optionRows.set(m.id,row);
       }
-      const picked=select.value===m.id,r=m.resource,rounded=n=>Number.isFinite(n)?Math.round(n*10)/10:null;
+      const picked=c.chatMode!=='online'&&select.value===m.id,r=m.resource,rounded=n=>Number.isFinite(n)?Math.round(n*10)/10:null;
       const signature=JSON.stringify([m.label,m.id,m.description,m.tier,m.size,!!m.installed,m.validation?.state,r?.available,rounded(r?.requiredGiB),rounded(r?.freeGiB),r?.reason]);
       row.button.disabled=!m.installed;
       if(row.signature!==signature){
@@ -2320,46 +3430,52 @@ function chat(id){
       if(row.button===next)next=next.nextElementSibling;
     }
     if(!available.length){noModelMatches??=element('p','Нет подходящих моделей.','notice');modelListBox.append(noModelMatches)}
-    const countText=available.length+' моделей · '+available.filter(m=>m.installed&&m.resource?.available===true).length+' подходят по текущей ОЗУ';if(modelCount.textContent!==countText)modelCount.textContent=countText;
+    const cloud=(window.StudioOnline?.requestChoices?.()||[]).filter(m=>[m.label,m.model,m.provider].join(' ').toLowerCase().includes(q)),chosen=cleanOnlineChoice(c.onlineChoice),sig=JSON.stringify([cloud,c.chatMode,chosen]);
+    if(sig!==cloudSignature){cloudSignature=sig;cloudGroup.replaceChildren(element('h4','Онлайн-модели','chat-model-group-title'));for(const m of cloud){const row=element('button',undefined,'ghost chat-model-option chat-model-cloud-option'),symbol=element('span',undefined,'chat-model-symbol'),copy=element('span',undefined,'chat-model-copy'),mark=element('span',undefined,'chat-model-mark');row.type='button';row.dataset.provider=m.provider;row.dataset.onlineModel=m.model;symbol.append(icon('models'));copy.append(element('strong',m.label||m.model),element('small',m.model),element('span','Облачная модель · запрос только после подтверждения','chat-model-description'));row.append(symbol,copy,mark);const picked=c.chatMode==='online'&&chosen?.provider===m.provider&&chosen?.model===m.model;row.classList.toggle('selected',picked);row.setAttribute('aria-pressed',String(picked));if(picked)mark.append(motionGlyph('check'));row.onclick=()=>{c.chatMode='online';c.onlineChoice=cleanOnlineChoice(m);modeSelect.value='chat';setSetting('studioLastChatMode','chat');c.updated=Date.now();saveChats();update();modelDialog.close()};cloudGroup.append(row)}
+      if(!cloud.length)cloudGroup.append(element('p','Нет подключённых моделей по этому запросу.','chat-model-note'));
+      const connect=element('button','Подключить или настроить онлайн-модели','ghost chat-model-connect');connect.type='button';connect.onclick=()=>{modelDialog.close();go('online')};cloudGroup.append(connect);
+    }
+    if(cloudGroup.parentNode!==modelListBox||modelListBox.lastElementChild!==cloudGroup)modelListBox.append(cloudGroup);
+    const countText=available.length+' локальных · '+cloud.length+' онлайн · '+available.filter(m=>m.installed&&m.resource?.available===true).length+' подходят по текущей ОЗУ';if(modelCount.textContent!==countText)modelCount.textContent=countText;
     if(resetScroll)modelListBox.scrollTop=0;else if(anchor?.isConnected)modelListBox.scrollTop+=anchor.getBoundingClientRect().top-anchorOffset;
   }
   modelSearch.oninput=()=>drawModelOptions(true);modelSearch.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){const first=modelListBox.querySelector('.chat-model-option:not(:disabled)');if(first){e.preventDefault();first.focus()}}else if(e.key==='Enter'){const items=modelListBox.querySelectorAll('.chat-model-option:not(:disabled)');if(items.length===1){e.preventDefault();items[0].click()}}});
-  modelBadge.onclick=()=>{if(modelBadge.disabled)return;if(c.chatMode==='online'){go('online');return}modelSearch.value='';drawModelOptions(true);modelBadge.setAttribute('aria-expanded','true');modelDialog.showModal();if(chatNarrow.matches)closeModel.focus();else modelSearch.focus();void refresh()};
+  modelBadge.onclick=()=>{if(modelBadge.disabled)return;modelSearch.value='';drawModelOptions(true);modelBadge.setAttribute('aria-expanded','true');modelDialog.showModal();if(chatNarrow.matches)closeModel.focus();else modelSearch.focus();void refresh()};
   modelDialog.addEventListener('close',()=>{modelBadge.setAttribute('aria-expanded','false');if(modelBadge.isConnected)modelBadge.focus()});modelDialog.onclick=e=>{if(e.target===modelDialog&&!(e.clientX>=modelDialog.getBoundingClientRect().left&&e.clientX<=modelDialog.getBoundingClientRect().right&&e.clientY>=modelDialog.getBoundingClientRect().top&&e.clientY<=modelDialog.getBoundingClientRect().bottom))modelDialog.close()};
-  const historyTools=element('div',undefined,'chat-toolbar-actions');const activeMenu=element('button','···','ghost chat-active-menu');activeMenu.type='button';activeMenu.setAttribute('aria-label','Действия с текущим чатом');activeMenu.title='Действия с чатом';activeMenu.onclick=()=>void openChatActions(c,activeMenu);historyTools.append(historyToggle,newButton,activeMenu);toolbar.append(historyTools,identity);
+  const historyTools=element('div',undefined,'chat-toolbar-actions');const activeMenu=element('button','···','ghost chat-active-menu');activeMenu.type='button';activeMenu.setAttribute('aria-label','Действия с текущим чатом');activeMenu.title='Действия с чатом';activeMenu.onclick=()=>void openChatActions(c,activeMenu);historyTools.append(historyToggle,activeMenu);toolbar.append(historyTools,identity,caption);
   const historyDialog=element('dialog',undefined,'chat-history-dialog'),historyDrawerHead=element('div',undefined,'chat-drawer-head'),drawerClose=element('button','×','ghost chat-dialog-close');
   drawerClose.type='button';drawerClose.setAttribute('aria-label','Закрыть историю');drawerClose.onclick=()=>historyDialog.close();historyDrawerHead.append(element('strong','Ваши диалоги'),drawerClose);historyDialog.append(historyDrawerHead);historyDialog.setAttribute('aria-label','История чатов');
-  let historyCollapsed=getSetting('localAIHistoryCollapsed','no')==='yes';
   function layoutHistory(){
     const mobile=chatNarrow.matches;if(!mobile&&historyDialog.open)historyDialog.close();
     if(!historyDialog.open&&history.parentElement!==shell)shell.prepend(history);
-    const open=mobile?historyDialog.open:!historyCollapsed;shell.classList.toggle('history-collapsed',mobile||historyCollapsed);history.inert=!open;history.setAttribute('aria-hidden',String(!open));historyToggle.setAttribute('aria-expanded',String(open));historyToggle.title=open?'Скрыть историю':'Открыть историю';
+    const open=mobile?historyDialog.open:true;shell.classList.toggle('history-collapsed',mobile);history.inert=!open;history.setAttribute('aria-hidden',String(!open));historyToggle.setAttribute('aria-expanded',String(open));historyToggle.title=open?'Скрыть историю':'Открыть историю';
   }
-  historyToggle.onclick=()=>{if(chatNarrow.matches){if(historyDialog.open){historyDialog.close();return}historyDialog.append(history);history.inert=false;history.setAttribute('aria-hidden','false');historyDialog.showModal();layoutHistory();drawerClose.focus()}else{historyCollapsed=!historyCollapsed;setSetting('localAIHistoryCollapsed',historyCollapsed?'yes':'no');layoutHistory()}};
+  historyToggle.onclick=()=>{if(!chatNarrow.matches)return;if(historyDialog.open){historyDialog.close();return}historyDialog.append(history);history.inert=false;history.setAttribute('aria-hidden','false');historyDialog.showModal();layoutHistory();drawerClose.focus()};
   historyDialog.addEventListener('close',()=>{layoutHistory();if(historyToggle.isConnected&&!document.querySelector('dialog[open]:not(.chat-history-dialog)'))historyToggle.focus()});historyDialog.onclick=e=>{if(e.target===historyDialog){const r=historyDialog.getBoundingClientRect();if(e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)historyDialog.close()}};
 
   const log=element('div',undefined,'conversation-log');log.setAttribute('role','log');log.setAttribute('aria-label','Сообщения диалога');
   const composer=element('div',undefined,'chat-composer'),prompt=element('textarea');prompt.placeholder='Спросите что-нибудь…';prompt.value=c.draft;prompt.maxLength=100000;prompt.rows=2;prompt.setAttribute('aria-label','Сообщение');
   const controls=element('div',undefined,'composer-controls'),file=element('input');file.type='file';file.accept=CHAT_ACCEPT;file.multiple=true;file.className='hidden';file.setAttribute('aria-label','Изображение или текстовый файл');
   const attach=iconButtonText('Файл','upload','ghost small-button'),fromPC=iconButtonText('С ПК','files','ghost small-button'),webAttach=iconButtonText('Веб','hooks','ghost small-button'),attachmentPreview=element('div',undefined,'attachment-preview hidden');
-  webAttach.onclick=()=>window.LocalAIHooks?.pick({api,toast,onAttach:sources=>{c.sources=cleanSources(sources);saveChats(false);attachDraw()}});attach.onclick=()=>file.click();fromPC.onclick=async()=>{const chosen=await pickExchangeFile(file.accept,100*1024*1024);if(chosen){receiveFiles([chosen]);file.value=''}};
+  webAttach.onclick=()=>window.LocalAIHooks?.pick({api,toast,onAttach:sources=>{c.sources=cleanSources(sources);saveChats(false);if(c.sources.length&&collapsed)setCollapsed(false);attachDraw()}});attach.onclick=()=>file.click();fromPC.onclick=async()=>{const chosen=await pickExchangeFile(file.accept,100*1024*1024);if(chosen){receiveFiles([chosen]);file.value=''}};
   const reasoning=element('input');reasoning.type='checkbox';reasoning.checked=c.reasoning;const reason=element('label',undefined,'reasoning-toggle');reason.append(reasoning,element('span','Глубокий анализ'));
   reasoning.onchange=()=>{c.reasoning=reasoning.checked;saveChats()};
-  const modeSelect=element('select',undefined,'chat-work-mode');modeSelect.setAttribute('aria-label','Режим работы');for(const [v,t] of [['chat','Чат'],['visual','Визуализация'],['quick','Быстрая аналитика'],['deep','Команда моделей'],['image','Изображение'],['online','Онлайн AI']]){const opt=element('option',t);opt.value=v;modeSelect.append(opt)}modeSelect.value=c.chatMode||'chat';modeSelect.onchange=()=>{c.chatMode=modeSelect.value;setSetting('studioLastChatMode',c.chatMode);c.updated=Date.now();saveChats();update()};
+  const modeSelect=element('select',undefined,'chat-work-mode');modeSelect.setAttribute('aria-label','Режим работы');for(const [v,t] of [['chat','Чат'],['quick','Быстрая аналитика'],['deep','Команда моделей']]){const opt=element('option',t);opt.value=v;modeSelect.append(opt)}modeSelect.value=chatModeForUI(c.chatMode);modeSelect.onchange=()=>{c.chatMode=modeSelect.value||'chat';delete c.onlineChoice;setSetting('studioLastChatMode',c.chatMode);c.updated=Date.now();saveChats();update()};
   const hint=element('span','Enter — отправить · Shift+Enter — новая строка','composer-hint');
+  const chatSafety=iconButtonText('Защита: вкл.','shield','ghost small-button composer-safety-direct');chatSafety.type='button';chatSafety.setAttribute('aria-label','Безопасный режим локальных моделей');chatSafety.onclick=toggleLocalSafety;paintSafetyControl(chatSafety);
   const stop=element('button','■','danger stop-button');stop.title='Остановить генерацию';stop.setAttribute('aria-label','Остановить генерацию');
-  stop.onclick=async()=>{if(!c.jobId)return;stop.disabled=true;try{await api('/jobs/'+c.jobId,{method:'DELETE'});c.status='Останавливается…';updateChat(c)}catch(e){toast(e.message,true);stop.disabled=false}};
+  stop.onclick=async()=>{if(c.onlineController){c.onlineController.abort();stop.disabled=true;return;}if(!c.jobId)return;const jobId=c.jobId;stop.disabled=true;try{await api('/jobs/'+jobId,{method:'DELETE'});if(c.pending&&c.jobId===jobId){c.status='Останавливается…';updateChat(c)}}catch(e){if(c.pending&&c.jobId===jobId){toast(e.message,true);stop.disabled=false}}};
   const send=element('button','↑','send-button');send.title='Отправить сообщение';send.setAttribute('aria-label','Отправить сообщение');
-  const info=element('div',undefined,'chat-info');info.setAttribute('role','status');
+  const info=element('div',undefined,'chat-info');info.setAttribute('role','status');const notice=element('div',undefined,'chat-notice hidden'),noticeTitle=element('strong','Studio'),noticeClose=element('button','×','ghost chat-notice-close'),noticeHead=element('div',undefined,'chat-notice-head'),noticeIcon=element('span',undefined,'chat-notice-icon');noticeIcon.append(icon('alert'));noticeClose.type='button';noticeClose.setAttribute('aria-label','Закрыть сообщение');noticeHead.append(noticeIcon,noticeTitle,noticeClose);notice.append(noticeHead,info);let noticeKey='',dismissedNotice='';noticeClose.onclick=()=>{dismissedNotice=noticeKey;notice.classList.add('hidden')};
   const retry=element('button','Повторить запрос','ghost small-button');retry.classList.add('hidden');
-  retry.onclick=()=>void sendChat(c,select.value,null,true);
+  retry.onclick=()=>void sendChat(c,select.value,null,true);notice.append(retry);
   function attachDraw(){clearChatDraftPreviews();
     attachmentPreview.replaceChildren();
     attachmentPreview.classList.toggle('hidden',!draftFiles(c).length&&!c.sources?.length);
     for(const [index,attached] of draftFiles(c).entries()){const chip=element('div',undefined,'chat-attachment-chip');if(fileKind(attached)==='image'){const img=element('img');img.className='chat-draft-thumbnail';img.alt='';const url=URL.createObjectURL(attached);chatDraftPreviewUrls.add(url);img.src=url;img.onerror=()=>img.replaceWith(icon('files'));chip.append(img)}else chip.append(icon(fileKind(attached)==='video'?'video':'files'));chip.append(element('span',attached.name+' · '+readableSize(attached.size)));const remove=element('button','×','ghost small-button');remove.type='button';remove.setAttribute('aria-label','Убрать файл '+attached.name);remove.onclick=()=>{setDraftFiles(c,draftFiles(c).filter((_,i)=>i!==index));file.value='';attachDraw();update()};chip.append(remove);attachmentPreview.append(chip)}
     if(c.sources?.length){const sources=element('div',undefined,'web-attachment');sources.append(icon('hooks'),element('span',c.sources.length+' веб-источника · '+c.sources.map(s=>s.title).join(', ')));const clear=element('button','×','ghost small-button');clear.type='button';clear.setAttribute('aria-label','Убрать веб-источники');clear.onclick=()=>{c.sources=[];saveChats(false);attachDraw()};sources.append(clear);attachmentPreview.append(sources)}
   }
-  function receiveFiles(files){if(c.pending)return;if(c.chatMode==='online'){toast('Онлайн AI принимает только текст; файлы не отправляются.',true);return}const all=[...draftFiles(c)];for(const f of files){try{normalizedFile(f);if(all.some(x=>x.name===f.name&&x.size===f.size&&x.lastModified===f.lastModified))continue;if(all.length>=4)throw Error('До 4 файлов на сообщение');if(fileKind(f)==='video'&&all.some(x=>fileKind(x)==='video'))throw Error('Одно видео на сообщение');if(all.reduce((sum,x)=>sum+x.size,0)+f.size>100*1024*1024)throw Error('Вложения вместе до 100 МБ');all.push(f)}catch(err){toast(err.message,true)}}setDraftFiles(c,all);attachDraw();update()}
+  function receiveFiles(files){if(c.pending)return;const all=[...draftFiles(c)],before=all.length;for(const f of files){try{normalizedFile(f);if(all.some(x=>x.name===f.name&&x.size===f.size&&x.lastModified===f.lastModified))continue;if(all.length>=4)throw Error('До 4 файлов на сообщение');if(fileKind(f)==='video'&&all.some(x=>fileKind(x)==='video'))throw Error('Одно видео на сообщение');if(all.reduce((sum,x)=>sum+x.size,0)+f.size>100*1024*1024)throw Error('Вложения вместе до 100 МБ');all.push(f)}catch(err){toast(err.message,true)}}setDraftFiles(c,all);if(all.length>before&&collapsed)setCollapsed(false);attachDraw();update()}
   file.onchange=()=>{receiveFiles(Array.from(file.files||[]));file.value=''};bindAttachmentTransfer(shell,receiveFiles,{canReceive:()=>!c.pending});prompt.placeholder='Напишите запрос или вставьте изображение / файл';
   function fitPrompt(){prompt.rows=Math.max(2,Math.min(7,prompt.value.split('\n').length+Math.floor(prompt.value.length/95)))}
   prompt.oninput=()=>{c.draft=prompt.value;saveChats(false);fitPrompt();refreshComposer()};
@@ -2367,25 +3483,59 @@ function chat(id){
   send.onclick=sendMessage;prompt.enterKeyHint='enter';prompt.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){if(chatNarrow.matches&&!e.ctrlKey&&!e.metaKey)return;e.preventDefault();sendMessage()}});
   select.onchange=()=>{c.model=select.value;saveChats();update()};
   function prepareAction(){if(!historyDialog.open)return Promise.resolve();return new Promise(resolve=>{historyDialog.addEventListener('close',resolve,{once:true});historyDialog.close()})}
-  const outline=createChatOutline(log,main,c),chatScroll=window.StudioChatScroll?.mount(log,main),voice=createChatVoiceComposer(c,()=>select.value,composer),toolsMenu=createComposerMenu(attach,fromPC,webAttach,reason,c),collapse=composerIconButton('down','Свернуть поле ввода','ghost composer-icon-button composer-collapse');historyTools.append(outline.trigger);let drawn='',historyDrawn='',collapsed=getSetting('studioComposerCollapsed','no')==='yes';function setCollapsed(value){if(value&&voice.active())return;collapsed=!!value;setSetting('studioComposerCollapsed',collapsed?'yes':'no');composer.classList.toggle('input-collapsed',collapsed);collapse.replaceChildren(composerIcon(collapsed?'up':'down'),element('span','Показать поле ввода','composer-collapse-text'));collapse.title=collapsed?'Развернуть поле ввода':'Свернуть поле ввода';collapse.setAttribute('aria-label',collapse.title);collapse.setAttribute('aria-expanded',String(!collapsed));if(collapsed)toolsMenu.close();syncChatViewport()}collapse.onclick=()=>{setCollapsed(!collapsed);if(!collapsed)prompt.focus()};function refreshComposer(){const content=!!c.draft.trim()||draftFiles(c).length>0;send.disabled=c.pending||voice.active()||(!select.value&&!['quick','deep','image','online'].includes(c.chatMode))||!content;send.classList.toggle('hidden',!content);voice.trigger.classList.toggle('is-primary',!content&&!c.pending);voice.refresh();collapse.disabled=voice.active();toolsMenu.refresh()}
+  const outline=createChatOutline(log,main,c),chatScroll=window.StudioChatScroll?.mount(log,main),voice=createChatVoiceComposer(c,()=>select.value,composer),toolsMenu=createComposerMenu(attach,fromPC,webAttach,reason,c),collapse=composerIconButton('down','Свернуть поле ввода','ghost composer-icon-button composer-collapse');
+  const composerFold=element('div',undefined,'composer-input-fold'),composerInner=element('div',undefined,'composer-input-inner');
+  composerInner.append(attachmentPreview,prompt);composerFold.append(composerInner);
+  collapse.append(element('span','Показать поле ввода','composer-collapse-text'));historyTools.append(outline.trigger);
+  let drawn='',historyDrawn='',collapsed=getSetting('studioComposerCollapsed','no')==='yes',foldAnimations=[];
+  function setCollapsed(value){
+    if(value&&voice.active())return;
+    const next=!!value,changed=next!==collapsed,animate=changed&&composer.isConnected&&motionAllowed()&&typeof collapse.animate==='function';
+    const shared=[toolsMenu.button,modeSelect,chatSafety,collapse],before=animate?shared.map(e=>e.getBoundingClientRect()):[];
+    foldAnimations.forEach(a=>a.cancel());foldAnimations=[];
+    collapsed=next;setSetting('studioComposerCollapsed',collapsed?'yes':'no');
+    if(animate)composer.dataset.foldMotion='true';
+    composer.classList.toggle('input-collapsed',collapsed);
+    composerFold.inert=collapsed;composerFold.setAttribute('aria-hidden',String(collapsed));
+    collapse.title=collapsed?'Развернуть поле ввода':'Свернуть поле ввода';collapse.setAttribute('aria-label',collapse.title);collapse.setAttribute('aria-expanded',String(!collapsed));
+    if(collapsed){toolsMenu.close();mediaMarker?.close()}
+    if(animate){
+      // The editor's grid row changes actual layout height. Slide only shared
+      // toolbar controls horizontally, so they don't jump when buttons appear.
+      const timing={duration:270,easing:'cubic-bezier(.22,.76,.25,1)'};
+      shared.forEach((el,i)=>{const after=el.getBoundingClientRect(),dx=before[i].left-after.left;
+        if(before[i].width>0&&after.width>0&&Math.abs(dx)>.75)foldAnimations.push(el.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],timing));
+      });
+      if(!collapsed)for(const el of [modelBadge,voice.trigger,send])if(!el.classList.contains('hidden'))foldAnimations.push(el.animate([{opacity:0,transform:'translateX(5px)'},{opacity:1,transform:'translateX(0)'}],{duration:220,easing:'ease-out',delay:35,fill:'backwards'}));
+    }
+    syncChatViewport();
+  }
+  collapse.onclick=()=>{setCollapsed(!collapsed);if(!collapsed)prompt.focus()};
+  function refreshComposer(){const content=!!c.draft.trim()||draftFiles(c).length>0;send.disabled=c.pending||voice.active()||(!select.value&&chatExecutionMode(c,c.draft)==='chat')||!content;send.classList.toggle('hidden',!content);voice.trigger.classList.toggle('is-primary',!content&&!c.pending);voice.refresh();collapse.disabled=voice.active();paintSafetyControl(chatSafety);toolsMenu.refresh();if(mediaMarker){mediaMarker.button.disabled=c.pending||voice.active();if(mediaMarker.button.disabled)mediaMarker.close();mediaMarker.refreshIntent(mediaMarker.button.disabled||collapsed)}}
   function update(){
-    name.textContent=c.title;caption.textContent=(c.archived?'Архив · ':'')+(c.projectId?'Проект: '+c.projectName+' · '+(c.selectedFiles?.length||0)+' файлов':'Локальный диалог · без облачных запросов');
-    const signature=[c.messages.length,c.pending].join('|');
+    name.textContent=c.title;captionCopy.textContent=(c.archived?'Архив · ':'')+(c.projectId?'Проект: '+c.projectName+' · '+(c.selectedFiles?.length||0)+' файлов':c.chatMode==='online'?'Онлайн-диалог · отправка после подтверждения':'Локальный диалог · без облачных запросов');
+    caption.title=captionCopy.textContent;caption.setAttribute('aria-label',caption.title);caption.dataset.short=c.archived?'Архив':c.projectId?'Проект':c.chatMode==='online'?'Онлайн':'Локально';caption.dataset.online=String(c.chatMode==='online');
+    const signature=[c.messages.length,c.pending,c.chatMode].join('|');
     if(signature!==drawn){drawn=signature;drawConversation(log,c,prompt);outline.refresh(c.messages)}
     else if(c.pending){const statusText=log.querySelector('.generating span:last-child');if(statusText)statusText.textContent=c.status||'Подготовка ответа…';updateLiveConversation(log,c)}
     refreshComposer();
-    const cloud=window.StudioOnline?.chatConfig?.();const label=c.chatMode==='online'?(cloud?.connected?'Онлайн · '+cloud.model:'Подключить онлайн AI'):select.value?modelLabel(select.value):'Выбрать модель';
+    const cloud=window.StudioOnline?.chatConfig?.(),choice=cleanOnlineChoice(c.onlineChoice);const label=c.chatMode==='online'?(choice?'Онлайн · '+choice.model:cloud?.connected?'Онлайн · '+cloud.model:'Подключить онлайн AI'):select.value?modelLabel(select.value):'Выбрать модель';
     if(modelBadge.dataset.model!==label){modelBadge.dataset.model=label;modelBadge.replaceChildren(icon('models'),element('span',label),motionGlyph('chevron'))}
-    modelBadge.title='Модель: '+label;modelBadge.setAttribute('aria-label','Выбрать модель: '+label);modelBadge.disabled=c.pending||!['chat','visual','online'].includes(modeSelect.value);select.disabled=c.pending;reasoning.disabled=c.pending||c.chatMode==='online';modeSelect.disabled=c.pending;modelBadge.classList.toggle('hidden',!['chat','visual','online'].includes(modeSelect.value));
-    stop.classList.toggle('hidden',!c.pending||c.chatMode==='online');stop.disabled=!c.jobId;
-    attach.disabled=c.pending||c.chatMode==='online';fromPC.disabled=attach.disabled;webAttach.disabled=attach.disabled||!window.LocalAIHooks;file.disabled=attach.disabled;
-    info.textContent=c.error||c.status||(!select.value&&['chat','visual'].includes(c.chatMode)?'Нет установленных языковых моделей.':'');info.classList.toggle('error',!!c.error);
-    retry.disabled=c.pending||!select.value;retry.classList.toggle('hidden',!c.retry||c.pending);refreshComposer();chatScroll?.update({count:c.messages.length,pending:c.pending});
+    modelBadge.title='Модель: '+label;modelBadge.setAttribute('aria-label','Выбрать модель: '+label);modelBadge.disabled=c.pending||modeSelect.value!=='chat';select.disabled=c.pending;reasoning.disabled=c.pending||c.chatMode==='online';modeSelect.disabled=c.pending;modelBadge.classList.toggle('hidden',modeSelect.value!=='chat');
+    stop.classList.toggle('hidden',!c.pending||(!c.onlineController&&!c.jobId));stop.disabled=c.onlineController?c.onlineController.signal.aborted:!c.jobId;
+    attach.disabled=c.pending;fromPC.disabled=attach.disabled;webAttach.disabled=attach.disabled||!window.LocalAIHooks;file.disabled=attach.disabled;
+    const canRetry=!c.pending&&!!c.retry,noticeText=c.error||(!c.pending&&c.uncertain?c.status:'')||(!c.pending&&!select.value&&chatExecutionMode(c,c.draft)==='chat'?'Нет установленных языковых моделей.':'')||(canRetry?'Запрос можно повторить вручную.':'');
+    const nextNotice=noticeText?JSON.stringify([noticeText,!!c.error,canRetry]):'';if(nextNotice!==noticeKey){noticeKey=nextNotice;dismissedNotice='';}
+    info.textContent=noticeText;noticeTitle.textContent=c.error?'Не удалось выполнить':'Studio';notice.classList.toggle('is-error',!!c.error);notice.classList.toggle('hidden',!noticeText||dismissedNotice===noticeKey);notice.style.top=(Math.max(0,toolbar.getBoundingClientRect().height)+10)+'px';
+    retry.disabled=c.pending||(!select.value&&chatExecutionMode(c,c.messages.findLast(m=>m.role==='user')?.content)==='chat');retry.classList.toggle('hidden',!canRetry);refreshComposer();chatScroll?.update({count:c.messages.length,pending:c.pending});
   }
-  const addTools=element('div',undefined,'composer-add-tools'),sendTools=element('div',undefined,'composer-send-tools');addTools.append(toolsMenu.button,file,modeSelect,select);sendTools.append(hint,modelBadge,collapse,voice.trigger,stop,send);controls.append(addTools,sendTools);
-  composer.append(voice.panel,attachmentPreview,prompt,controls,info,retry);
-  main.append(toolbar,log,composer,outline.rail,outline.dialog);shell.append(history,main,modelDialog,historyDialog);workspace.append(shell);layoutHistory();const spelling=window.StudioSpellcheck?.mount(prompt,{api,statusHost:controls});
-  activeChatView={id,dispose:()=>{outline.dispose();chatScroll?.dispose();voice.dispose();toolsMenu.dispose();spelling?.dispose()},layout:layoutHistory,prepareAction,isModelPickerOpen:()=>modelDialog.open,history:()=>{const signature=JSON.stringify(chatSessions.map(x=>[x.id,x.title,x.updated,x.pending,x.messages.length,x.pinned,x.archived,x.projectId,x.projectName]));if(historyDrawn!==signature){historyDrawn=signature;makeChatHistory(history,c)}},update,setDraft:value=>{setCollapsed(false);prompt.value=value;fitPrompt();refreshComposer();spelling?.update()},refreshModels:()=>{const previous=select.value||c.model;const next=selectModel('chat'),available=next.value;select.replaceChildren(...Array.from(next.options));if([...select.options].some(o=>o.value===previous&&!o.disabled))select.value=previous;else if(!available)select.selectedIndex=-1;else select.value=available;if(select.value&&!c.pending)c.model=select.value;if(modelDialog.open)drawModelOptions();update()},clearDraft:()=>{prompt.value='';file.value='';attachDraw();fitPrompt();spelling?.update()}};
+  const mediaMarker=window.StudioMediaMarkers?.mount({scope:'chat',input:prompt,auto:true,apply:({kind,value,makePrompt,selectionStart,selectionEnd})=>{if(c.pending)return;prompt.value=makePrompt('chat',kind,value,prompt.value,selectionStart,selectionEnd);prompt.dispatchEvent(new Event('input',{bubbles:true}));prompt.focus()}});
+  mediaMarker?.button.classList.add('composer-media-marker');
+
+  const addTools=element('div',undefined,'composer-add-tools'),sendTools=element('div',undefined,'composer-send-tools');addTools.append(toolsMenu.button,file,modeSelect,select);sendTools.append(hint,chatSafety,modelBadge,collapse,voice.trigger,stop,send);controls.append(addTools,sendTools);
+  const markerRail=element('div',undefined,'studio-composer-rail');markerRail.setAttribute('role','group');markerRail.setAttribute('aria-label','Медиа и подсказки');if(mediaMarker){markerRail.append(mediaMarker.button);if(mediaMarker.suggestion)markerRail.append(mediaMarker.suggestion)}composer.append(voice.panel,composerFold,controls,markerRail);
+  main.append(toolbar,log,composer,outline.rail,outline.dialog,notice);shell.append(history,main,modelDialog,historyDialog);workspace.append(shell);layoutHistory();const spelling=window.StudioSpellcheck?.mount(prompt,{api,statusHost:markerRail});const noticeResize=new ResizeObserver(()=>{notice.style.top=(Math.max(0,toolbar.getBoundingClientRect().height)+10)+'px'});noticeResize.observe(toolbar);
+  activeChatView={id,dispose:()=>{foldAnimations.forEach(a=>a.cancel());foldAnimations=[];noticeResize.disconnect();outline.dispose();chatScroll?.dispose();voice.dispose();toolsMenu.dispose();mediaMarker?.dispose();spelling?.dispose()},layout:layoutHistory,prepareAction,isModelPickerOpen:()=>modelDialog.open,history:()=>{const signature=JSON.stringify(chatSessions.map(x=>[x.id,x.title,x.updated,x.pending,x.messages.length,x.pinned,x.archived,x.projectId,x.projectName]));if(historyDrawn!==signature){historyDrawn=signature;makeChatHistory(history,c)}},update,setDraft:value=>{setCollapsed(false);prompt.value=value;fitPrompt();refreshComposer();spelling?.update()},refreshModels:()=>{const previous=select.value||c.model;const next=selectModel('chat'),available=next.value;select.replaceChildren(...Array.from(next.options));if([...select.options].some(o=>o.value===previous&&!o.disabled))select.value=previous;else if(!available)select.selectedIndex=-1;else select.value=available;if(select.value&&!c.pending)c.model=select.value;if(modelDialog.open)drawModelOptions();update()},clearDraft:()=>{prompt.value='';file.value='';attachDraw();fitPrompt();spelling?.update()}};
   attachDraw();fitPrompt();setCollapsed(collapsed);activeChatView.history();update();resumeChats();
 }
 
@@ -2476,11 +3626,11 @@ function historyCanDelete(j){return ['done','error','cancelled'].includes(j?.sta
 function historyDeleteControls(scope,getRows,onRemove,draw){
   const selected=new Set(),bar=element('div',undefined,'task-history-selection row'),all=element('button','Выбрать все завершённые на странице','ghost small-button'),clear=element('button','Снять выбор','ghost small-button'),remove=element('button','Удалить из истории','danger small-button'),removeFiles=element('button','Удалить и с Studio','danger small-button'),removeLocal=element('button','Удалить скачанные копии','ghost small-button'),count=element('span',undefined,'task-resume-meta');let busy=false;
   all.type=clear.type=remove.type=removeFiles.type=removeLocal.type='button';removeLocal.hidden=typeof window.showDirectoryPicker!=='function';bar.append(all,clear,remove,removeFiles,removeLocal,count);
-  function update(){const valid=new Set(getRows().filter(historyCanDelete).map(j=>j.id));for(const id of selected)if(!valid.has(id))selected.delete(id);all.disabled=busy||!valid.size||valid.size===selected.size;clear.disabled=busy||!selected.size;remove.disabled=removeFiles.disabled=removeLocal.disabled=busy||!selected.size;remove.textContent=selected.size?'Из истории ('+selected.size+')':'Удалить из истории';removeFiles.textContent=selected.size?'С Studio и из истории ('+selected.size+')':'Удалить и с Studio';count.textContent=selected.size?'Выбрано: '+selected.size:'Активные задачи защищены'}
+  function update(){const valid=new Set(getRows().filter(historyCanDelete).map(j=>j.id));for(const id of selected)if(!valid.has(id))selected.delete(id);all.disabled=busy||!valid.size||valid.size===selected.size;clear.disabled=busy||!selected.size;remove.disabled=removeFiles.disabled=removeLocal.disabled=busy||!selected.size;const shared=getRows().some(j=>selected.has(j.id)&&j.request?.mediaReceipt===true);if(shared)removeFiles.disabled=true;removeFiles.title=shared?'Файл также используется в чате. Можно удалить только запись из истории.':'';remove.textContent=selected.size?'Из истории ('+selected.size+')':'Удалить из истории';removeFiles.textContent=selected.size?'С Studio и из истории ('+selected.size+')':'Удалить и с Studio';count.textContent=selected.size?'Выбрано: '+selected.size:'Активные задачи защищены'}
   all.onclick=()=>{for(const j of getRows())if(historyCanDelete(j))selected.add(j.id);draw();update()};
   clear.onclick=()=>{selected.clear();draw();update()};
   async function deleteSelection(deleteOutputs=false){
-    if(busy||!selected.size)return;const ids=[...selected];
+    if(busy||!selected.size)return;if(deleteOutputs&&getRows().some(j=>selected.has(j.id)&&j.request?.mediaReceipt===true)){toast('Файл связан с чатом. Удалите только запись из истории.',true);return}const ids=[...selected];
     const message=deleteOutputs?'Записи: '+ids.length+'. Созданные Studio файлы выбранных задач будут безвозвратно удалены из папки результатов на компьютере с Studio, вместе с историей. Исходники, проекты, экспортированные копии и загрузки других устройств не затрагиваются.':'Записи: '+ids.length+'. Запросы и результаты исчезнут из истории, но созданные файлы останутся на компьютере с Studio. Активные задачи не затрагиваются.';
     if(!await confirmAction(deleteOutputs?'Удалить историю и файлы с Studio?':'Удалить только из истории?',message))return;
     busy=true;update();try{const r=await api('/jobs/history/delete',{method:'POST',body:JSON.stringify({scope,ids,deleteOutputs,...(deleteOutputs?{device:'host'}:{})})});const removed=Array.isArray(r.removed)?r.removed:[],missing=Array.isArray(r.missing)?r.missing:[];for(const id of [...removed,...missing])selected.delete(id);await onRemove([...removed,...missing]);toast('Удалено записей: '+removed.length+(missing.length?' · ранее удалено: '+missing.length:'')+(deleteOutputs?' · файлов: '+(r.deletedFiles??0):''))}catch(e){toast(e.message,true)}finally{busy=false;update();draw()}
@@ -2561,7 +3711,7 @@ function createMediaHistory(scope,state,id,root,onJob,onBusy){
         const row=element('div',undefined,'task-resume-row'),copy=element('div'),title=element('strong'),meta=element('div',undefined,'task-resume-meta'),badge=element('span',undefined,'badge task-resume-status'),open=element('button','Открыть','ghost small-button'),control=element('div',undefined,'row');
         copy.append(title,meta);control.append(badge,open);const check=deletion.checkbox(j);row.append(check,copy,control);open.onclick=()=>select(j.id);r={row,title,meta,badge,open,check};rows.set(j.id,r);
       }
-      deletion.checkbox(j,r.check);const info=mediaRequestSummary(j,state),title=info.prompt||info.sourceName||(labels[j.kind]||j.kind);
+      deletion.checkbox(j,r.check);const info=mediaRequestSummary(j,state),title=j.request?.mediaReceipt===true?'Из чата · '+(labels[j.kind]||j.kind):info.prompt||info.sourceName||(labels[j.kind]||j.kind);
       r.title.textContent=title.length>100?title.slice(0,100)+'…':title;
       r.meta.textContent=[displayTime(j.created),j.selection?.label||j.request?.model||j.model||'',mediaElapsed(j),j.archived&&!j.resultAvailable&&!j.result?'Только сведения':''].filter(Boolean).join(' · ');
       r.badge.textContent=jobStateLabel(j);r.badge.classList.toggle('available',j.state==='done');
@@ -2682,7 +3832,7 @@ function media(id){
   const map={
     image:{title:'Генерация изображений',description:'Создайте изображение по описанию или отредактируйте исходное фото.',route:'/images/generations',action:'Создать изображение',prompt:'Опишите сцену, стиль, освещение и детали…',empty:'Здесь появится изображение',hint:'Добавьте описание. Можно приложить фото и выбрать силу изменения.',type:'ИЗОБРАЖЕНИЕ',step:'Композиция',sourceHint:'PNG, JPEG или WebP · до 20 МБ'},
     upscale:{title:'Улучшение фото',description:'Увеличьте разрешение изображения локально с Real-ESRGAN.',route:'/images/upscale',action:'Улучшить фото',empty:'Здесь появится улучшенное фото',hint:'Выберите исходное изображение с устройства или Studio.',type:'ИЗОБРАЖЕНИЕ',step:'Исходное фото',sourceHint:'PNG, JPEG или WebP · до 20 МБ'},
-    speech:{title:'Синтез речи',description:'Озвучьте текст на русском или английском языке, без перевода.',route:'/audio/speech',action:'Создать озвучку',prompt:'Введите текст, который нужно озвучить…',empty:'Здесь появится аудиозапись',hint:'Введите текст. Готовую озвучку можно прослушать и скачать.',type:'АУДИО',step:'Текст для озвучивания'},
+    speech:{title:'Синтез речи',description:'Озвучьте текст на русском или английском языке, без перевода.',route:'/audio/speech',action:'Озвучить',prompt:'(голос: Айдар) Введите текст для озвучивания…',empty:'Здесь появится аудиозапись',hint:'Введите текст. Готовую озвучку можно прослушать и скачать.',type:'АУДИО',step:'Текст для озвучивания'},
     ocr:{title:'Текст с фотографии',description:'Распознайте текст на фотографии или скриншоте локальной OCR-моделью.',route:'/images/ocr',action:'Распознать текст',empty:'Здесь появится текст изображения',hint:'Загрузите фотографию или скриншот. Текст можно будет копировать и сохранять.',type:'ТЕКСТ',step:'Исходное изображение',sourceHint:'PNG, JPEG или WebP · до 20 МБ'},
     transcription:{title:'Аудио в текст',description:'Распознайте речь офлайн с Whisper.',route:'/audio/transcriptions',action:'Распознать речь',empty:'Здесь появится распознанный текст',hint:'Загрузите аудиозапись или MP4. Текст можно будет копировать.',type:'ТЕКСТ',step:'Запись речи',sourceHint:'Аудио или MP4 · до 20 МБ'},
     video:{title:'Генерация видео',description:'Создайте короткую локальную экспериментальную анимацию.',route:'/video/generate',action:'Создать видео',prompt:'Опишите сцену, движение и визуальный стиль…',empty:'Здесь появится видео',hint:'Опишите сцену. Экспериментальный формат: 256×256, 8 кадров.',type:'ВИДЕО',step:'Сцена и движение'},
@@ -2713,7 +3863,7 @@ function media(id){
     result.append(empty);
   }
   setStage('empty','Ожидание',config.hint);
-  const model=['image','video'].includes(kind)?selectModel('image'):null;
+  const model=['image','video'].includes(kind)?selectModel('image',{video:kind==='video'}):null;
   if(model&&typeof preferredCreativeModel!=='undefined'&&preferredCreativeModel){if(Array.from(model.options).some(option=>!option.disabled&&option.value===preferredCreativeModel))model.value=preferredCreativeModel;preferredCreativeModel=null}
   else if(model&&state.model&&Array.from(model.options).some(o=>!o.disabled&&o.value===state.model))model.value=state.model;
   if(model){state.model=model.value;const row=field('Модель',model);row.classList.add('creative-field');form.append(row)}
@@ -2728,6 +3878,8 @@ function media(id){
   function rememberFile(file){if(file){mediaFileMemory.set(kind,file);state.sourceName=file.name}else{mediaFileMemory.delete(kind);state.sourceName=''}saveMediaState();sourceWarning();voiceRecorder?.sync(file);updateSubmit()}
   const inputSource=isFile?fileSource(input,20*1024*1024,rememberFile):null,inputRow=field(isFile?'Исходный файл':kind==='speech'?'Текст':'Описание',inputSource?inputSource.box:input);inputRow.classList.add('creative-field');form.append(inputRow);
   const asrLanguage=element('select');asrLanguage.setAttribute('aria-label','Язык распознавания');for(const [v,t] of [['ru','Русский'],['auto','Автоматически'],['en','English']])asrLanguage.append(new Option(t,v));asrLanguage.value=getSetting('studioASRLanguage','ru');if(!asrLanguage.value)asrLanguage.value='ru';asrLanguage.onchange=()=>setSetting('studioASRLanguage',asrLanguage.value);if(config.sourceHint)form.append(element('p',config.sourceHint,'creative-field-hint'));if(kind==='transcription'){form.append(field('Язык распознавания',asrLanguage));voiceRecorder=createTranscriptionRecorder(inputSource,updateSubmit);activeTranscriptionRecorder=voiceRecorder;form.append(voiceRecorder.panel)}
+
+  const speechLanguage=element('select'),speechEngine=element('select');speechLanguage.setAttribute('aria-label','Язык озвучки');speechEngine.setAttribute('aria-label','Режим озвучки');for(const [v,t] of [['auto','Автоматически'],['ru','Русский'],['en','English']])speechLanguage.append(new Option(t,v));for(const [v,t] of [['natural','Обычный · естественная речь'],['fast','Быстрый · голос Windows']])speechEngine.append(new Option(t,v));speechLanguage.value=getSetting('studioSpeechLanguage','auto');if(!speechLanguage.value)speechLanguage.value='auto';speechEngine.value=getSetting('studioSpeechEngine','natural');if(!speechEngine.value)speechEngine.value='natural';speechLanguage.onchange=()=>setSetting('studioSpeechLanguage',speechLanguage.value);speechEngine.onchange=()=>setSetting('studioSpeechEngine',speechEngine.value);if(kind==='speech'){form.append(field('Язык озвучки',speechLanguage),field('Режим озвучки',speechEngine),element('p','Выбери голос через маркер или укажи его в скобках: (голос: Айдар), (голос: ru_alexandr), (голос: en_0). Можно менять голоса внутри текста. Явный голос использует Silero; без пометки действует выбранный режим.','creative-field-hint'))}
   const fast=element('input');fast.type='checkbox';fast.checked=state.fast;fast.disabled=localSafeMode();const fastLabel=element('label',undefined,'checkbox creative-option');const fastCopy=element('span',undefined,'creative-option-copy');fastCopy.append(element('strong','Быстрый режим LCM'),element('small',localSafeMode()?'В безопасном режиме используется обычная генерация':'Меньше времени на генерацию'));fastLabel.append(fast,fastCopy);
   const upscaleScale=element('select');upscaleScale.append(new Option('2× — компактнее файл','2'),new Option('4× — максимум деталей','4'));upscaleScale.value=String(state.upscaleScale);upscaleScale.onchange=()=>{state.upscaleScale=Number(upscaleScale.value);saveMediaState()};if(kind==='upscale')form.append(field('Коэффициент увеличения',upscaleScale));
   const imageSize=element('select'),seedInput=element('input'),negativeInput=element('textarea'),advanced=element('details',undefined,'creative-advanced');
@@ -2746,9 +3898,19 @@ function media(id){
   const strengthLabel=element('label',undefined,'field creative-strength hidden');strengthLabel.append(strengthHead,strength);strength.setAttribute('aria-label','Сила изменения исходного фото');strength.addEventListener('input',()=>{strengthValue.textContent=Math.round(Number(strength.value)*100)+'%';state.strength=Number(strength.value);saveMediaState()});
   const editChoice=fileSource(editSource,20*1024*1024,file=>{strengthLabel.classList.toggle('hidden',!file);if(kind==='image')rememberFile(file)});if(kind==='image')bindAttachmentTransfer(input,editChoice.receive,{canReceive:()=>!editSource.disabled});
   if(kind==='image'){const block=element('div',undefined,'creative-edit-options');const editRow=field('Исходное фото (необязательно)',editChoice.box);editRow.classList.add('creative-field');block.append(editRow,element('p','PNG, JPEG или WebP · до 20 МБ','creative-field-hint'),strengthLabel,fastLabel);form.append(block)}
+  const marker=window.StudioMediaMarkers?.mount({scope:kind,input:isFile?null:input,apply:({kind:task,value,makePrompt,selectionStart,selectionEnd})=>{
+    if(task==='speech'||task==='image'||task==='video'){
+      input.value=makePrompt(kind,task,value,input.value,selectionStart,selectionEnd);input.dispatchEvent(new Event('input',{bubbles:true}));if(task==='speech'){const voiceIds=Array.from(input.value.matchAll(/\(\s*(?:голос|voice)\s*:\s*([^()]+)\)/giu),m=>m[1].trim());const languages=new Set(voiceIds.map(id=>/^en_\d+$/i.test(id)?'en':'ru'));speechLanguage.value=languages.size>1?'auto':/^en_\d+$/i.test(value)?'en':'ru';speechLanguage.dispatchEvent(new Event('change'));speechEngine.value='natural';speechEngine.dispatchEvent(new Event('change'))}input.focus();
+    }else if(task==='upscale'){upscaleScale.value=value;upscaleScale.dispatchEvent(new Event('change'))}
+    else if(task==='transcription'){asrLanguage.value=value;asrLanguage.dispatchEvent(new Event('change'))}
+    else if(task==='ocr'&&value!=='text'){
+      const c=newChat();if(!c){toast('Не удалось создать новый чат.',true);return}c.draft=makePrompt('chat','ocr',value,'');const src=inputSource?.selected();if(src)setDraftFiles(c,[src]);saveChats();go('chat');
+    }else if(task==='ocr'||task==='interpolate'){inputSource?.box.querySelector('button,input')?.focus()}
+  }});
+  if(marker){const row=element('div',undefined,'studio-media-marker-row');row.append(marker.button);inputRow.after(row)}
   form.append(missingSource);
   const cmd=element('div',undefined,'creative-submit-panel'),button=creativeButton(config.action,'spark','creative-run'),footnote=element('p','Генерация выполняется на локальном ПК.','creative-submit-note');
-  cmd.append(button,info,footnote);section.append(cmd);
+  if(kind==='speech'){cmd.className='speech-submit-row';cmd.append(button,info);form.append(cmd)}else{cmd.append(button,info,footnote);section.append(cmd)}
   const ready=model?Boolean(model.value):models.some(m=>m.kind===kind&&m.installed);
   function updateSubmit(){if(!history)return;button.disabled=!ready||(kind==='video'&&!models.some(m=>m.kind==='video'&&m.installed))||history.busy()||missingMediaSource()||!!voiceRecorder?.busy();footnote.textContent=state.submitting?'Отправляем запрос…':state.pendingToken?'Проверяем, была ли принята последняя отправка.':state.activeOwnId?'Предыдущая задача выполняется на компьютере с Studio. Можно перейти в другой инструмент.':'Генерация выполняется на локальном ПК.'}
   if(!isFile)input.addEventListener('input',()=>{state.prompt=input.value;saveMediaState()});
@@ -2770,7 +3932,7 @@ function media(id){
       if(kind==='image'){const size=(value?.width??request.width)+'x'+(value?.height??request.height);if(sizes.some(([v])=>v===size)){imageSize.value=size;state.imageSize=size}const restoredStrength=Number.isFinite(request.strength)?Math.max(.1,Math.min(.95,request.strength)):.65;strength.value=String(restoredStrength);state.strength=Number(strength.value);strengthValue.textContent=Math.round(state.strength*100)+'%';fast.checked=state.fast=request.fast===true&&!localSafeMode()}
       negativeInput.value=typeof request.negativePrompt==='string'?request.negativePrompt.slice(0,2000):'';state.negativePrompt=negativeInput.value;advanced.open=true;
     }
-    if(kind==='transcription'&&['ru','en','auto'].includes(request.language)){asrLanguage.value=request.language;setSetting('studioASRLanguage',request.language)}if(kind==='upscale'&&[2,4].includes(value?.scale??request.scale)){state.upscaleScale=Number(value?.scale??request.scale);upscaleScale.value=String(state.upscaleScale)}
+    if(kind==='speech'){speechLanguage.value=['ru','en','auto'].includes(request.language)?request.language:'auto';speechEngine.value=['natural','fast'].includes(request.speechEngine)?request.speechEngine:'natural';setSetting('studioSpeechLanguage',speechLanguage.value);setSetting('studioSpeechEngine',speechEngine.value)}if(kind==='transcription'&&['ru','en','auto'].includes(request.language)){asrLanguage.value=request.language;setSetting('studioASRLanguage',request.language)}if(kind==='upscale'&&[2,4].includes(value?.scale??request.scale)){state.upscaleScale=Number(value?.scale??request.scale);upscaleScale.value=String(state.upscaleScale)}
     saveMediaState();sourceWarning();updateSubmit();
     toast('Запрос восстановлен без запуска.'+(hasSource?' Выберите исходный файл заново.':'')+(modelMissing?' Сохранённая модель сейчас недоступна: выберите другую.':'')+' Безопасный режим не изменён.');
     if(!isFile)input.focus({preventScroll:true});else input.focus({preventScroll:true});section.scrollIntoView({block:'nearest',behavior:'auto'});
@@ -2778,7 +3940,7 @@ function media(id){
   async function displayTask(job,value,detail){
     if(renderId!==id||!layout.isConnected)return;
     if(!job){taskMeta.classList.add('hidden');taskPrompt.classList.add('hidden');stop.classList.add('hidden');restore.classList.add('hidden');expand.classList.add('hidden');mediaOutputCleanup(result);setStage('empty','Результат появится здесь',config.hint);return}
-    const desc=mediaRequestSummary(job,state);taskMeta.classList.remove('hidden');taskMeta.textContent=[displayTime(job.created),(value?.speech?.engine==='windows-sapi'?'Windows · '+value.speech.voice:job.selection?.actualLabel||job.selection?.label||job.request?.model||job.model||''),mediaElapsed(job),'ID '+job.id.slice(0,8)].filter(Boolean).join(' · ');
+    const desc=mediaRequestSummary(job,state);taskMeta.classList.remove('hidden');taskMeta.textContent=[job.request?.mediaReceipt===true?'Из чата':null,displayTime(job.created),(value?.speech?.engine==='windows-sapi'?'Windows · '+value.speech.voice:job.selection?.actualLabel||job.selection?.label||job.request?.model||job.model||''),mediaElapsed(job),'ID '+job.id.slice(0,8)].filter(Boolean).join(' · ');
     taskPrompt.classList.toggle('hidden',!desc.prompt&&!desc.sourceName);taskPrompt.textContent=[desc.prompt?desc.prompt.slice(0,600):'',desc.sourceName?'Исходник: '+desc.sourceName:''].filter(Boolean).join(' · ');
     stop.classList.toggle('hidden',!['queued','running'].includes(job.state));stop.disabled=job.state==='cancelling';
     const canRestore=['done','error','cancelled'].includes(job.state)&&!!(desc.prompt||desc.sourceName||job.request?.hasInput||job.request?.model||value?.seed!==undefined);restore.classList.toggle('hidden',!canRestore);restore.onclick=()=>void restoreMediaRequest(job,value);
@@ -2808,13 +3970,13 @@ function media(id){
     let sent=false;
     try{
       const payload={prompt:entered,model:model?.value,fast:fast.checked,strength:Number(strength.value)};
-      if(kind==='upscale')payload.scale=Number(upscaleScale.value);if(kind==='transcription')payload.language=asrLanguage.value;
+      if(kind==='upscale')payload.scale=Number(upscaleScale.value);if(kind==='transcription')payload.language=asrLanguage.value;if(kind==='speech'){payload.language=speechLanguage.value;payload.speechEngine=speechEngine.value;}
       if(kind==='image'||kind==='video'){if(kind==='image'){const [w,h]=imageSize.value.split('x').map(Number);payload.width=w;payload.height=h}if(seedInput.value.trim()){const seed=Number(seedInput.value);if(!Number.isSafeInteger(seed)||seed<0||seed>2147483647)throw Error('Seed: целое число от 0 до 2147483647');payload.seed=seed}if(negativeInput.value.trim())payload.negative_prompt=negativeInput.value.trim()}
       if(file){if(file.size>20*1024*1024)throw Error('Файл больше 20 МБ');Object.assign(payload,await filePayload(file));payload.sourceName=file.name}
       const token=crypto.randomUUID();payload.clientRequestId=token;payload.historyScope=kind;state.pendingToken=token;state.pendingAt=Date.now();saveMediaState();sent=true;
-      notice(info,'Отправляем задачу…');const job=await api(kind==='image'&&file?'/images/edits':config.route,{method:'POST',body:JSON.stringify(payload)});
+      if(kind!=='speech')notice(info,'Отправляем задачу…');const job=await api(kind==='image'&&file?'/images/edits':config.route,{method:'POST',body:JSON.stringify(payload)});
       if(!mediaJobId(job?.id))throw Error('Сервер не подтвердил идентификатор задачи');
-      history.adopt(job,file?.name||'',entered);if(layout.isConnected)notice(info,'Задача принята. Её можно открыть в истории.');
+      history.adopt(job,file?.name||'',entered);if(layout.isConnected){if(kind==='speech'){info.textContent='';info.classList.remove('error')}else notice(info,'Задача принята. Её можно открыть в истории.');}
     }catch(error){
       if(!sent||(error.status>=400&&error.status<500)){state.pendingToken='';state.pendingAt=0}
       if(layout.isConnected)notice(info,state.pendingToken?'Не удалось подтвердить отправку. Проверьте очередь, прежде чем повторять запрос.':error.message,true);
@@ -2867,7 +4029,7 @@ function modelList(){
     }
     if(m.validation?.note)node.append(element('p',m.validation.note,'model-validation'));
     if(m.installed&&m.kind!=='image-addon'){
-      const open=iconButtonText('Открыть инструмент','arrow','ghost model-open');open.onclick=()=>{const currentModel=models.find(x=>x.id===m.id);if(!currentModel?.installed)return;if(currentModel.kind==='chat'){const chat=newChat();if(!chat)return;chat.model=m.id;saveChats();go('chat')}else if(currentModel.kind==='embedding'){go('projects')}else{preferredCreativeModel=currentModel.kind==='image'?m.id:null;go(currentModel.kind)}};node.append(open)
+      const open=iconButtonText('Открыть инструмент','arrow','ghost model-open');open.onclick=()=>{const currentModel=models.find(x=>x.id===m.id);if(!currentModel?.installed)return;if(currentModel.workflow==='qwen-image21'&&currentModel.resource?.available===false){toast(currentModel.resource.reason||'Недостаточно ОЗУ');return;}if(currentModel.kind==='chat'){const chat=newChat();if(!chat)return;chat.model=m.id;saveChats();go('chat')}else if(currentModel.kind==='embedding'){go('projects')}else{preferredCreativeModel=currentModel.kind==='image'?m.id:null;go(currentModel.kind)}};node.append(open)
     }
     return {node,resource,key:staticKey(m)};
   }
@@ -3200,8 +4362,8 @@ function agentPage(id){
   webBox.append(field('Публичная тема поиска',publicQuery),field('Публичная ссылка (необязательно)',publicUrl),element('p','Не указывайте личные данные, ключи или приватные адреса в этих полях. Текст задачи и проект остаются локальными.','agent-web-note'));
   const reasoning=element('input');reasoning.type='checkbox';reasoning.checked=state.reasoning;const reasoningLabel=element('label',undefined,'agent-switch');const reasonCopy=element('span');reasonCopy.append(element('strong','Глубокий анализ'),element('small','Когда поддерживается выбранной моделью.'));reasoningLabel.append(reasoning,reasonCopy);
   const buttons=element('div',undefined,'agent-actions'),run=iconButtonText('Запустить агента','spark','agent-run'),stop=iconButtonText('Остановить','jobs','danger agent-stop'),info=element('div',undefined,'notice agent-info');info.setAttribute('role','status');
-  buttons.append(run,stop);composer.append(element('span','01 / ЗАДАЧА','section-kicker'),element('h3','Настройка агента'),field('Модель с инструментами',model),modelHint,field('Контекст проекта',project),projectHint,element('p','Общие правила подключаются сервером автоматически.','agent-model-hint'),iconButtonText('Общие правила и навыки','files','ghost agent-rules-link'),field('Ваше задание',prompt),webToggle,webBox,reasoningLabel,buttons,info);
-  composer.querySelector('.agent-rules-link').onclick=openStudioRules;const personaLink=iconButtonText('Персонажи агентов','agent','ghost agent-personas-link');personaLink.onclick=()=>go('personas');composer.querySelector('.agent-rules-link').after(personaLink);const resultHead=element('div',undefined,'agent-result-head'),resultTitle=element('div');resultTitle.append(element('span','02 / РЕЗУЛЬТАТ','section-kicker'),element('h3','Выполнение'));const badge=element('span','Ожидание','badge');resultHead.append(resultTitle,badge);
+  buttons.append(run,stop);composer.append(element('span','01 / ЗАДАЧА','section-kicker'),element('h3','Настройка агента'),field('Модель с инструментами',model),modelHint,field('Контекст проекта',project),projectHint,element('p','Общие правила и навыки выбранного проекта подключаются автоматически.','agent-model-hint'),iconButtonText('Правила и навыки','files','ghost agent-rules-link'),field('Ваше задание',prompt),webToggle,webBox,reasoningLabel,buttons,info);
+  composer.querySelector('.agent-rules-link').onclick=()=>openStudioRules(project.value||'');const personaLink=iconButtonText('Персонажи агентов','agent','ghost agent-personas-link');personaLink.onclick=()=>go('personas');composer.querySelector('.agent-rules-link').after(personaLink);const resultHead=element('div',undefined,'agent-result-head'),resultTitle=element('div');resultTitle.append(element('span','02 / РЕЗУЛЬТАТ','section-kicker'),element('h3','Выполнение'));const badge=element('span','Ожидание','badge');resultHead.append(resultTitle,badge);
   const answer=element('div',undefined,'agent-answer'),trace=element('div',undefined,'agent-trace'),sources=element('div',undefined,'agent-sources');results.append(resultHead,answer,trace,sources);columns.append(composer,results);const history=taskHistoryPanel('agent');shell.append(top,history.panel,columns);workspace.append(shell);
   function refreshModels(){
     const prev=state.model;model.replaceChildren();const capable=models.filter(agentCapable);for(const m of capable)model.append(new Option(m.label||m.id,m.id));if(capable.some(m=>m.id===prev))model.value=prev;else if(capable.length)model.value=capable[0].id;else{model.append(new Option('Нет установленных моделей с инструментами',''));model.value=''}
@@ -3364,7 +4526,7 @@ function jobsPage(id){
   for(const [value,name] of [['ai','AI-задачи'],['pc','Диспетчер Windows']]){
     const button=element('button',name,jobsTab===value?'active':'');button.onclick=()=>{if(jobsTab===value)return;jobsTab=value;render();};tabs.append(button);
   }
-  const queueTop=element('div',undefined,'queue-top'),back=iconButtonText(jobsReturn?'Назад: '+labels[jobsReturn.page]:'В обзор','arrow','ghost queue-back');back.title='Вернуться в предыдущее рабочее пространство';back.onclick=closeJobs;queueTop.append(back,tabs);workspace.append(queueTop);
+  const queueTop=element('div',undefined,'queue-top'),back=iconButtonText(jobsReturn?'Назад: '+labels[jobsReturn.page]:'На главную','arrow','ghost queue-back');back.title='Вернуться в предыдущее рабочее пространство';back.onclick=closeJobs;queueTop.append(back,tabs);workspace.append(queueTop);
   if(jobsTab==='pc'){pcPage(id);return;}
   const section=card('Очередь и история','Следите за текущими запросами, временем выполнения и открывайте сохранённые результаты.');
   const toolbar=element('div',undefined,'task-queue-toolbar'),search=element('input'),filter=element('select'),kind=element('select'),refreshButton=iconButtonText('Обновить','jobs','ghost small-button'),list=element('div',undefined,'task-queue-list');
@@ -3392,7 +4554,7 @@ function jobsPage(id){
         if(full.kind==='workflow'&&Array.isArray(body.steps)){
           if(body.text||body.file)await output({...body,jobId:full.id},result);
           for(const [i,step] of body.steps.entries()){if(!step.result)continue;const block=element('section',undefined,'workflow-output');block.append(element('h4',step.title||'Этап '+(i+1)));result.append(block);await output({...step.result,jobId:full.id,stepId:step.id},block)}
-          if(!result.childElementCount)result.append(element('p','План сохранён. Откройте раздел аналитики для подробностей.','notice'));
+          if(!result.childElementCount)result.append(element('p','План сохранён. Подробности доступны в истории задач.','notice'));
         }else await output({...body,jobId:full.id},result);
         entry.rendered=true;
       }catch(e){if(node.isConnected)result.replaceChildren(element('p',e.message,'error'))}finally{show.disabled=false}
@@ -3479,7 +4641,7 @@ function pcPage(id){
   if(controlKey){api('/pc/processes',{headers:headers()}).then(show).catch(()=>{controlKey='';sessionStorage.removeItem('localAIPCKey');if(id===renderId)unlock();});}
   else unlock();
 }
-function render(){stopScrollPanelObservation();paintSafety();const changed=renderedPage!==null&&renderedPage!==current;renderedPage=current;cancelPageAnimation();if(changed)window.scrollTo(0,0);const id=++renderId;$('#page-title').textContent=labels[current];$('#shell').classList.toggle('chat-mode',current==='chat');workspace.classList.toggle('chat-workspace',current==='chat');$('#shell').classList.toggle('creative-mode',['image','upscale','speech','ocr','transcription','video','interpolate'].includes(current));document.querySelectorAll('#nav button[data-page]').forEach(button=>{const active=button.dataset.page===current;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current')});syncMobileNav();disposeHeroGlobe();clearChatAttachmentPreviews();clearChatDraftPreviews();disposeTranscriptionRecorder();clearResultUrls();activeChatView?.dispose?.();workspace.replaceChildren();activeChatView=null;agentView=null;workflowView=null;catalogView=null;$('#page-kicker').textContent=labels[current].toUpperCase();$('#shell').dataset.page=current;if(current==='home')home(id);else if(current==='chat')chat(id);else if(current==='models')modelList();else if(current==='devices'){if(window.StudioDevices)window.StudioDevices.render(workspace,{api,toast,confirmAction,go});else workspace.append(card('Устройства','Модуль недоступен.'))}else if(current==='jobs')jobsPage(id);else if(current==='agent')agentPage(id);else if(current==='workflow')workflowPage(id);else if(current==='guide')manualPage(id);else if(current==='personas'){if(window.StudioPersonas)window.StudioPersonas.render(workspace,{api,raw:binaryResponse,go,toast,confirmAction});else workspace.append(card('Персонажи','Модуль недоступен.'))}else if(current==='online'||current==='handoff'){if(window.StudioOnline)window.StudioOnline.render(workspace,{api,raw:binaryResponse,confirmAction,toast,go,downloadBlob},current);else workspace.append(card('Онлайн AI','Модуль недоступен.'))}else if(current==='files')filesPage(id);else if(current==='projects'){if(window.LocalAIProjects)window.LocalAIProjects.render(workspace,{api,raw:binaryResponse,openChat:openProjectChat,openAgent:openProjectAgent,openWorkflow:openProjectWorkflow,openFolder:openProjectFolder,toast});else workspace.append(card('Проекты','Инструмент пока недоступен.'))}else if(current==='hooks'){if(window.LocalAIHooks)window.LocalAIHooks.render(workspace,{api,toast,openChat:openHooksChat});else workspace.append(card('Хуки и веб','Инструмент пока недоступен.'))}else media(id);animatePageChange(changed);observeScrollPanels();saveNavigation();syncChatViewport();}
+function render(){stopScrollPanelObservation();paintSafety();const changed=renderedPage!==null&&renderedPage!==current;renderedPage=current;cancelPageAnimation();if(changed)window.scrollTo(0,0);const id=++renderId;$('#page-title').textContent=labels[current];$('#shell').classList.toggle('chat-mode',current==='chat');workspace.classList.toggle('chat-workspace',current==='chat');$('#shell').classList.toggle('creative-mode',['image','upscale','speech','ocr','transcription','video','interpolate'].includes(current));document.querySelectorAll('#nav button[data-page]').forEach(button=>{const active=button.dataset.page===current;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current')});syncMobileNav();disposeHeroGlobe();clearChatAttachmentPreviews();clearChatDraftPreviews();disposeTranscriptionRecorder();clearResultUrls();activeChatView?.dispose?.();workspace.replaceChildren();activeChatView=null;agentView=null;workflowView=null;catalogView=null;$('#page-kicker').textContent=labels[current].toUpperCase();$('#shell').dataset.page=current;if(current==='home')home(id);else if(current==='chat')chat(id);else if(current==='models')modelList();else if(current==='devices'){if(window.StudioDevices)window.StudioDevices.render(workspace,{api,toast,confirmAction,go,openSecretPanel});else workspace.append(card('Устройства','Модуль недоступен.'))}else if(current==='jobs')jobsPage(id);else if(current==='agent')agentPage(id);else if(current==='workflow')workflowPage(id);else if(current==='guide')manualPage(id);else if(current==='personas'){if(window.StudioPersonas)window.StudioPersonas.render(workspace,{api,raw:binaryResponse,go,toast,confirmAction});else workspace.append(card('Персонажи','Модуль недоступен.'))}else if(current==='online'||current==='handoff'){if(window.StudioOnline)window.StudioOnline.render(workspace,{api,stream:streamOnline,raw:binaryResponse,confirmAction,toast,go,downloadBlob},current);else workspace.append(card('Онлайн AI','Модуль недоступен.'))}else if(current==='files')filesPage(id);else if(current==='projects'){if(window.LocalAIProjects)window.LocalAIProjects.render(workspace,{api,raw:binaryResponse,openChat:openProjectChat,openAgent:openProjectAgent,openWorkflow:openProjectWorkflow,openFolder:openProjectFolder,toast});else workspace.append(card('Проекты','Инструмент пока недоступен.'))}else if(current==='hooks'){if(window.LocalAIHooks)window.LocalAIHooks.render(workspace,{api,toast,openChat:openHooksChat});else workspace.append(card('Хуки и веб','Инструмент пока недоступен.'))}else media(id);animatePageChange(changed);observeScrollPanels();saveNavigation();syncChatViewport();}
 let scrollPanelObserver=null,scrollPanelFrame=0;
 function stopScrollPanelObservation(){
   if(scrollPanelFrame)cancelAnimationFrame(scrollPanelFrame);scrollPanelFrame=0;
@@ -3527,7 +4689,7 @@ async function refresh(){
       const changed=JSON.stringify(updated)!==JSON.stringify(models);models=updated;
       if(current==='models'&&changed)catalogView?.refresh();else if(current==='chat'&&changed)activeChatView?.refreshModels();else if(current==='agent'&&changed)agentView?.refreshModels();
     }
-    $('#verified-value').textContent=models.filter(m=>m.validation?.state==='passed').length+' протестировано';
+    $('#verified-value').textContent=models.filter(m=>m.validation?.state==='passed').length+' протестировано';if(current==='home')refreshHomeContext();
   }catch{$('#status').textContent='Нет связи';$('#connection').textContent='Нет связи';$('.status-chip').classList.add('offline');$('.connection-box').classList.add('offline');}finally{refreshing=false;}
 }
 for(const [selector,page,description] of [['.metric.installed','models','Открыть каталог моделей'],['.metric.queue','jobs','Открыть очередь задач']]){const card=document.querySelector(selector);if(!card)continue;card.classList.add('metric-link');card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',description);card.title=description;const hint=icon('arrow');hint.classList.add('metric-link-arrow');card.append(hint);card.addEventListener('click',()=>go(page,{toggle:page==='jobs'}));card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(page,{toggle:page==='jobs'})}})}
@@ -3572,7 +4734,7 @@ function openSecretPanel(){
  form.onsubmit=async e=>{e.preventDefault();if(!target||reveal.disabled)return;if(!/^\d{4}$/.test(pin.value)){clear();setVaultNotice('Проверьте PIN и повторите ввод.','error');pin.focus();return}let entered=pin.value;clear();reveal.disabled=true;setVaultNotice('Проверяем доступ…','busy');const req=new AbortController();aborted=req;const requestedTarget=target;let data=null;try{const requestBody=JSON.stringify({target:requestedTarget,pin:entered});entered='';const response=await fetch('http://127.0.0.1:8788/reveal',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',signal:req.signal,body:requestBody});data=await response.json();if(req.signal.aborted||aborted!==req||target!==requestedTarget||document.hidden||!dlg.open)return;if(!response.ok)throw Error(data.error||'Доступ отклонён');if(typeof data.secret!=='string'||!/^[a-f0-9]{64}$/.test(data.secret))throw Error('Не удалось получить ключ');if(!navigator.clipboard?.writeText)throw Error('Браузер не поддерживает защищённое копирование');await navigator.clipboard.writeText(data.secret);if(dlg.open)setVaultNotice('Ключ скопирован. Не отправляйте его посторонним.','success')}catch(error){if(!req.signal.aborted&&dlg.open){clear();setVaultNotice(error.message==='Failed to fetch'?'Локальное хранилище недоступно. Запустите Studio на ПК.':error.message||'Не удалось скопировать ключ.','error')}}finally{if(data&&typeof data==='object')delete data.secret;entered='';if(aborted===req){aborted=null;reveal.disabled=false}}};
  document.addEventListener('visibilitychange',hide);window.addEventListener('blur',blur);document.body.append(dlg);dlg.showModal();
 }
-$('#secret-panel-button')?.addEventListener('click',openSecretPanel);
+
 
 async function manualPage(id){
  const shell=element('section',undefined,'guide-shell'),intro=element('section',undefined,'card guide-hero'),copy=element('div'),tools=element('div',undefined,'guide-hero-actions');copy.append(element('span','LOCAL AI / ПОМОЩЬ','chart-kicker'),element('h2','Руководство пользователя'),element('p','Всё о моделях, проектах, файлах, безопасности и работе с телефона. От первых шагов до продвинутых режимов.'));intro.append(copy,tools);shell.append(intro);const status=element('p','Загружаем руководство…','notice');shell.append(status);workspace.append(shell);
@@ -3755,16 +4917,15 @@ async function sendOnlineChat(c){
  if(draftFiles(c).length||c.sources?.length||c.selectedFiles?.length){c.error='Онлайн AI передаёт только текст запроса. Уберите вложения, выбранные файлы проекта и веб-источники либо выберите локальную команду.';updateChat(c);return}
  if(c.messages.length>=99){c.error='Достигнут лимит сообщений. Создайте новый чат.';updateChat(c);return}
  if(!window.StudioOnline?.sendFromChat){c.error='Онлайн-подключение пока недоступно.';updateChat(c);return}
- const snapshot=c.draft;c.pending=true;c.error='';c.retry=false;c.status='Подготовка онлайн-запроса…';c.jobId='';c.requestId='';c.uncertain=false;updateChat(c);
+ const snapshot=c.draft,controller=new AbortController();let origin=browserOrigin(),started=false,revision=0;c.pending=true;delete c.live;c.error='';c.retry=false;c.status='Подготовка онлайн-запроса…';c.jobId='';c.requestId='';c.uncertain=false;updateChat(c);
+ const start=()=>{if(started||!chatSessions.includes(c))return;started=true;c.onlineController=controller;c.messages.push({role:'user',content:prompt,origin});if(c.messages.length===1)c.title=chatTitleFromPrompt(prompt);if(c.draft===snapshot){c.draft='';if(activeChatId===c.id&&current==='chat'&&activeChatView?.id===renderId)activeChatView.clearDraft()}c.updated=Date.now();c.status='Ожидаем облачную модель…';updateChat(c)};
  try{
-  const result=await window.StudioOnline.sendFromChat({api,confirmAction,go},prompt);
-  if(!result||!chatSessions.includes(c)||!key)return;
-  c.messages.push({role:'user',content:prompt},{role:'assistant',content:String(result.text||'').slice(0,100000),model:('Онлайн · '+String(result.model||result.provider||'AI')).slice(0,128)});
-  if(c.messages.length===2)c.title=chatTitleFromPrompt(prompt);
-  if(c.draft===snapshot){c.draft='';if(activeChatId===c.id&&current==='chat'&&activeChatView?.id===renderId)activeChatView.clearDraft()}
-  c.updated=Date.now();
- }catch(e){c.error=String(e.message||e);c.status='Запрос не повторяется автоматически.'}
- finally{c.pending=false;if(!c.error)c.status='';if(chatSessions.includes(c))updateChat(c)}
+  origin=await requestOrigin();const result=await window.StudioOnline.sendFromChat({api,stream:streamOnline,confirmAction,go,choice:cleanOnlineChoice(c.onlineChoice),signal:controller.signal,onStart:start,onUpdate:live=>{if(!chatSessions.includes(c)||!key||loggingOut)return;c.live={revision:++revision,text:live.text,model:('Онлайн · '+live.model).slice(0,128),phase:'answering'};c.status='Онлайн-модель печатает ответ…';if(activeChatId===c.id&&current==='chat'&&activeChatView?.id===renderId)activeChatView.update()}},prompt);
+  if(!result||!chatSessions.includes(c)||!key||loggingOut)return;start();
+  c.messages.push({role:'assistant',content:(window.StudioChart3D?.attachSurface(String(result.text||''),prompt)??String(result.text||'')).slice(0,100000),model:('Онлайн · '+String(result.model||result.provider||'AI')).slice(0,128),stats:cleanMessageStats({tokens:result.usage?.outputTokens,seconds:typeof result.elapsedMs==='number'?result.elapsedMs/1000:undefined}),...(result.finishReason==='length'?{outputTruncated:true}:{}),...(['cancelled','error'].includes(result.interrupted)?{outputInterrupted:result.interrupted}:{})});
+  c.status=result.interrupted==='cancelled'?'Онлайн-запрос остановлен · часть сохранена':result.interrupted==='error'?'Поток прерван · часть сохранена':result.finishReason==='length'?'Ответ достиг лимита токенов':'Ответ получен';c.error=result.interrupted==='error'?String(result.error||'Поток прерван.'):'';c.updated=Date.now();
+ }catch(e){c.error=e.name==='AbortError'?'':String(e.message||e);c.status=e.name==='AbortError'?'Онлайн-запрос остановлен':'Запрос не повторяется автоматически.'}
+ finally{c.pending=false;delete c.live;delete c.onlineController;if(!started&&!c.error)c.status='';if(!loggingOut&&chatSessions.includes(c))updateChat(c)}
 }
 /* Chat microphone: explicit recording, local transcription, then editable draft or send. */
 
@@ -3813,14 +4974,14 @@ function createChatVoiceComposer(c,getModel,composer){
  }
  refresh();return {trigger,panel,refresh,active:()=>shown,cancel:hide,dispose(){disposed=true;recorder?.dispose();chosen=null;if(personaRecording){personaRecording=false;syncStudioPersona()}}};
 }
-function openStudioRules(){
- go('projects');const tab=[...workspace.querySelectorAll('.px-tab')].find(x=>x.textContent.includes('правила'));tab?.click();tab?.focus();
+function openStudioRules(projectId=''){
+ window.LocalAIProjects?.prepareKnowledge?.(projectId);go('projects');workspace.querySelector('.px-tab[aria-selected=true]')?.focus();
 }
 function chatContextDialog(c){
  return new Promise(resolve=>{
   const dlg=element('dialog',undefined,'chat-action-dialog chat-context-dialog'),head=element('div',undefined,'chat-dialog-head'),intro=element('div'),close=element('button','×','ghost chat-dialog-close');close.type='button';close.setAttribute('aria-label','Закрыть контекст');
   dlg.setAttribute('aria-label','Правила и файлы чата');intro.append(element('h3','Правила и файлы'),element('p','Общие правила для локальных моделей и контекст выбранного проекта.'));head.append(intro,close);dlg.append(head);
-  const rules=iconButtonText('Общие правила и навыки','files','ghost chat-context-rule');rules.type='button';rules.onclick=()=>{dlg.close();openStudioRules()};dlg.append(rules);
+  const rules=iconButtonText('Правила и навыки','files','ghost chat-context-rule');rules.type='button';rules.onclick=()=>{dlg.close();openStudioRules(c.projectId||'')};dlg.append(rules);
   const project=element('strong',c.projectId?'Проект: '+c.projectName:'Без проекта'),hint=element('p',c.projectId?'Выберите до 6 текстовых файлов. Если ничего не выбрать, Studio подберёт подходящие материалы автоматически.':'Привяжите чат к проекту через меню «Переместить в проект». Файлы этого проекта будут доступны в других его чатах.','chat-context-hint');
   const list=element('div',undefined,'chat-context-list'),status=element('p','','notice');status.setAttribute('role','status');const save=element('button','Применить');save.type='button';save.disabled=true;const row=element('div',undefined,'row');row.append(save);dlg.append(project,hint,list,status,row);
   const selected=new Set(c.selectedFiles||[]);let choice=null;close.onclick=()=>dlg.close();save.onclick=()=>{choice=[...selected];dlg.close()};document.body.append(dlg);dlg.addEventListener('close',()=>{dlg.remove();resolve(choice)},{once:true});dlg.showModal();close.focus();
@@ -3868,20 +5029,27 @@ function createComposerMenu(attach,fromPC,webAttach,reason,c){
  const button=composerIconButton('plus','Добавить файлы и инструменты','ghost composer-icon-button composer-plus');
  button.setAttribute('aria-expanded','false');button.setAttribute('aria-haspopup','dialog');
  const popup=element('div',undefined,'composer-popover hidden');popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Файлы и параметры запроса');popup.setAttribute('aria-modal','false');
- const rule=element('div',undefined,'composer-popover-divider'),safety=iconButtonText('Безопасный режим','shield','ghost small-button composer-safety');
- safety.type='button';popup.append(element('strong','Добавить к запросу','composer-popover-label'),attach,fromPC,webAttach,rule,element('strong','Параметры','composer-popover-label'),reason,safety);document.body.append(popup);
+ const rule=element('div',undefined,'composer-popover-divider');
+ const calculator=iconButtonText('Точный калькулятор','spark','ghost small-button composer-calculator');calculator.type='button';calculator.title='Использовать точное локальное вычисление для отдельного арифметического запроса в новом чате';
+ const charts=iconButtonText('Графики','charts','ghost small-button composer-chart-menu'),chevron=icon('chevron');chevron.classList.add('composer-chart-chevron');charts.append(chevron);charts.setAttribute('aria-expanded','false');charts.setAttribute('aria-controls','composer-chart-options');
+ const chartOptions=element('div',undefined,'composer-chart-options');chartOptions.id='composer-chart-options';chartOptions.hidden=true;
+ const manual2d=iconButtonText('2D-график','charts','ghost small-button composer-manual-chart'),manual3d=iconButtonText('3D-поверхность','models','ghost small-button composer-manual-chart3d');manual2d.type=manual3d.type='button';manual2d.onclick=()=>{close();void createManualChart(c,'function')};manual3d.onclick=()=>{close();void createManualChart(c,'surface3d')};chartOptions.append(manual2d,manual3d);
+ popup.append(element('strong','Добавить к запросу','composer-popover-label'),attach,fromPC,webAttach,charts,chartOptions,rule,element('strong','Параметры','composer-popover-label'),reason,calculator);document.body.append(popup);
  let open=false;
- function close(focus=false){if(!open)return;open=false;popup.classList.add('hidden');button.setAttribute('aria-expanded','false');if(focus&&button.isConnected)button.focus()}
+ function showCharts(value){chartOptions.hidden=!value;charts.setAttribute('aria-expanded',String(value));if(open)place()}
+ charts.onclick=()=>showCharts(chartOptions.hidden);
+ function close(focus=false){if(!open)return;open=false;showCharts(false);popup.classList.add('hidden');button.setAttribute('aria-expanded','false');if(focus&&button.isConnected)button.focus()}
  function place(){
   const r=button.getBoundingClientRect(),width=Math.min(250,innerWidth-16);popup.style.width=width+'px';popup.style.left=Math.max(8,Math.min(innerWidth-width-8,r.left))+'px';
   const h=popup.getBoundingClientRect().height;popup.style.top=Math.max(8,Math.min(innerHeight-h-8,r.top-h-8))+'px';
  }
- function refresh(){safety.classList.toggle('hidden',c.chatMode==='online');safety.setAttribute('aria-pressed',String(localSafeMode()));safety.querySelector('span')?.replaceChildren(document.createTextNode(localSafeMode()?'Безопасный режим':'Без фильтра'));button.disabled=false;if(open)place()}
+ function refresh(){const exact=getSetting('studioExactCalculator','on')==='on';charts.disabled=manual2d.disabled=manual3d.disabled=!!c.pending;if(c.pending&&!chartOptions.hidden)showCharts(false);calculator.classList.toggle('hidden',c.chatMode!=='chat');calculator.setAttribute('aria-pressed',String(exact));calculator.querySelector('span')?.replaceChildren(document.createTextNode('Калькулятор: '+(exact?'вкл.':'выкл.')));button.disabled=false;if(open)place()}
  button.onclick=()=>{if(open){close();return}open=true;popup.classList.remove('hidden');button.setAttribute('aria-expanded','true');refresh();popup.querySelector('button:not(:disabled)')?.focus()};
  for(const action of [attach,fromPC,webAttach]){const original=action.onclick;action.onclick=e=>{close();original?.call(action,e)}}
- safety.onclick=async()=>{close();await document.querySelector('#safe-mode-button')?.onclick?.();refresh()};
+ calculator.onclick=()=>{setSetting('studioExactCalculator',getSetting('studioExactCalculator','on')==='on'?'off':'on');refresh()};
+
  function outside(e){if(open&&!popup.contains(e.target)&&!button.contains(e.target))close()}
- function keydown(e){if(open&&e.key==='Escape'){e.preventDefault();close(true)}}
+ function keydown(e){if(open&&e.key==='Escape'){e.preventDefault();if(!chartOptions.hidden){showCharts(false);charts.focus()}else close(true)}}
  document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',keydown,true);window.addEventListener('resize',placeIfOpen);function placeIfOpen(){if(open)place()}
  return {button,refresh,close,dispose(){close();popup.remove();document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',keydown,true);window.removeEventListener('resize',placeIfOpen)}};
 }

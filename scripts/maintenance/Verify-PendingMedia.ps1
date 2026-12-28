@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference='Stop'
-$root=$PSScriptRoot
+$root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
 $log=Join-Path $root 'logs\pending-media-tests.log'
 $validationFile=Join-Path $root 'data\model-validation.json'
 $key=(Get-Content -LiteralPath (Join-Path $root 'data\access-token.txt') -Raw).Trim()
@@ -39,8 +39,8 @@ Save 'Waiting for the remaining media model weights.'
 while($pending.Count -gt 0 -and (Get-Date) -lt $deadline) {
     foreach($modelId in @($pending)){
         $available=switch($modelId){
-            'silero-ru' {Test-Path -LiteralPath (Join-Path $root 'models\silero-v5-ru.pt')}
-            'animatediff' {Test-Path -LiteralPath (Join-Path $root 'tools\ComfyUI_windows_portable\ComfyUI\models\animatediff_models\mm_sd_v15_v2.safetensors')}
+            'silero-ru' {Test-Path -LiteralPath (Join-Path $root 'local-ai\models\silero-v5-ru.pt')}
+            'animatediff' {Test-Path -LiteralPath (Join-Path $root 'local-ai\tools\ComfyUI_windows_portable\ComfyUI\models\animatediff_models\mm_sd_v15_v2.safetensors')}
         }
         if(-not $available -or -not(Ready ($modelId -eq 'animatediff'))){continue}
         try {

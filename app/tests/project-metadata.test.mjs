@@ -46,9 +46,9 @@ test('project metadata CAS, pin, sections, reversible archive and legacy compati
     assert.equal(restored.status,200);assert.equal(restored.revision,3);assert.equal(restored.archived,false);assert.equal(restored.deletedAt,undefined);assert.equal(restored.location,location);
     assert.equal(await w.getProjectLocation(id),location);assert.equal((await w.readProject(id,'important.txt')).content,'original file');
     assert.ok(!(await call('/v1/projects/trash')).projects.some(x=>x.id===id));
-    const history=path.join(root,'Projects',id,'metadata-history');
+    const history=path.join(root,'data','project-registry',id,'metadata-history');
     assert.equal((await fs.readdir(history)).length,3);
-    const legacyId='11111111-1111-4111-8111-111111111111',legacyDir=path.join(root,'Projects',legacyId);
+    const legacyId='11111111-1111-4111-8111-111111111111',legacyDir=path.join(root,'data','project-registry',legacyId);
     await fs.mkdir(path.join(legacyDir,'files'),{recursive:true});await fs.writeFile(path.join(legacyDir,'project.json'),JSON.stringify({id:legacyId,name:'Legacy',updated:new Date().toISOString()}));await fs.writeFile(path.join(legacyDir,'files','legacy.txt'),'old format');
     const legacy=(await call('/v1/projects')).projects.find(x=>x.id===legacyId);assert.equal(legacy.revision,0);assert.equal(legacy.pinned,false);assert.equal(legacy.archived,false);
     const outcomes=await Promise.all([action('update',legacyId,0,{name:'Legacy A'}),action('update',legacyId,0,{name:'Legacy B'})]);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readOllamaChat,visibleAnswer,liveSnapshot} from '../chat-stream.mjs';
+import {readOllamaChat,visibleAnswer,liveSnapshot,interruptedChatResult} from '../chat-stream.mjs';
 const resp=chunks=>new Response(new ReadableStream({start(c){for(const x of chunks)c.enqueue(new TextEncoder().encode(x));c.close()}}));
 test('real chunks, split UTF-8/NDJSON, final statistics, no hidden thought',async()=>{
  const updates=[],lines=[{message:{thinking:'PRIVATE'}},{message:{content:'<thi'}},{message:{content:'nk>SECRET</think>Привет'}},{message:{content:' мир'}},{done:true,eval_count:8,eval_duration:500,message:{content:''}}].map(x=>JSON.stringify(x)+'\n').join('');
@@ -21,3 +21,5 @@ test('safe mode filters cumulative draft, blocked state sticks; unsafe mode unch
  const k={};liveSnapshot(k,{safeMode:false},{text:'Generate scary monster'});assert.equal(k.live.text,'Generate scary monster');
 });
 test('cancelled job does not publish',()=>{const j={controller:new AbortController()};j.controller.abort();liveSnapshot(j,{}, {text:'ignored'});assert.equal(j.live,undefined)});
+
+ test('interrupted chat preserves safe visible text, never thought, tool drafts or filtered content',()=>{const job={kind:'chat',state:'cancelled',input:{},controller:new AbortController()};liveSnapshot(job,{}, {phase:'answering',text:'Synthetic visible text'});assert.deepEqual(interruptedChatResult(job),{text:'Synthetic visible text',interrupted:'cancelled'});assert.deepEqual(interruptedChatResult({...job,state:'error'}),{text:'Synthetic visible text',interrupted:'error'});for(const patch of [{kind:'workflow'},{state:'done'},{input:{personaDesign:true}},{live:{...job.live,draft:true}},{live:{...job.live,blocked:true}},{live:{...job.live,phase:'thinking'}}])assert.equal(interruptedChatResult({...job,...patch}),null);});

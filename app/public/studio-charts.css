@@ -2,9 +2,10 @@
 
 /* MathML is native in current Chromium and Safari; no network or executable markup. */
 .studio-math{color:var(--text);max-width:100%;font-family:"Cambria Math","STIX Two Math",math,serif;line-height:1.55}
-.studio-math-inline{display:inline-block;vertical-align:-.22em;max-width:100%;overflow-x:auto;overflow-y:hidden;white-space:nowrap;padding:1px 2px}
-.studio-math-display{display:block;overflow-x:auto;overflow-y:hidden;margin:12px 0;padding:13px 10px;background:var(--field);border:1px solid var(--border);border-radius:11px;text-align:center;scrollbar-width:thin}
+.studio-math-inline,.user-content .studio-math-inline{display:inline-flex;align-items:baseline;vertical-align:baseline;box-sizing:border-box;max-width:100%;overflow-x:auto;overflow-y:hidden;white-space:nowrap;padding:1px 0;scrollbar-width:thin}
+.studio-math-display{display:block;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;margin:12px 0;padding:13px 10px;background:var(--field);border:1px solid var(--border);border-radius:11px;text-align:center;scrollbar-width:thin}
 .studio-math math{font-size:1.08em;min-width:max-content;white-space:nowrap}
+.studio-math-inline math{display:inline math;flex:none;min-width:max-content;white-space:nowrap}
 .studio-math-display math{font-size:1.16em;margin:0 auto}
 .studio-math-fallback{font-family:Consolas,'Courier New',monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:600px){.studio-math-display{padding:10px 7px}.studio-math-display math{font-size:1.06em}.studio-math-inline math{font-size:1em}}
@@ -12,3 +13,43 @@
 /* Exact parameter editing: sliders keep friendly steps; numeric values need not snap. */
 .chart-param-slider{min-width:0}.chart-param-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}.chart-param-head>span{min-width:0;overflow-wrap:anywhere}.chart-param-number{flex:none;width:78px;max-width:60%;min-width:0;min-height:32px;padding:5px 7px;border-radius:8px;font-size:13px;font-variant-numeric:tabular-nums;background:var(--field);color:var(--text);border:1px solid var(--border)}.chart-param-number[aria-invalid=true]{border-color:var(--danger);outline-color:var(--danger)}
 @media(max-width:760px){.chart-param-number{min-height:44px;font-size:16px;width:78px}.chart-param-head{flex-wrap:wrap}.chart-param-slider>input[type=range]{min-height:44px}}
+/* Function workspace: compact editable rows, no separate zoom controls. */
+.chart-equations{border:1px solid var(--border);background:var(--field);border-radius:13px;padding:10px;margin:9px 0;display:grid;gap:7px;min-width:0}
+.chart-equations-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.81rem}.chart-equations-head strong{margin-right:auto}.chart-equations-head .chart-button{min-height:32px}
+.chart-equation-fields{display:grid;gap:6px;min-width:0}.chart-equation-row{display:grid;grid-template-columns:9px minmax(0,1fr) 34px 34px;gap:6px;align-items:center;min-width:0}
+.chart-equation-color{width:7px;height:26px;border-radius:4px}.chart-equation-input{width:100%;min-width:0;min-height:34px;border-radius:9px;padding:6px 9px;border:1px solid var(--border);background:var(--panel);color:var(--text);font:500 13px/1.3 ui-monospace,Consolas,monospace}.chart-equation-input[aria-invalid=true]{outline:1px solid var(--danger);border-color:var(--danger)}.chart-equation-action{justify-content:center;min-height:34px!important;padding:4px!important;font-size:17px!important}.chart-formula-error{color:var(--danger);font-size:12px;line-height:1.35}.chart-formula-error:empty{display:none}
+.chart-navigation{touch-action:none;cursor:grab;outline:none;overflow:hidden;border:1px solid var(--border);background:var(--field);margin-top:9px}.chart-navigation:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.chart-navigation.chart-panning,.chart-navigation.chart-panning *{cursor:grabbing!important;user-select:none}.chart-feature{cursor:crosshair;outline:none;transition:opacity .15s}.chart-feature:focus-visible{stroke:var(--accent);stroke-width:3}.chart-tip{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.45}
+.chart-navigation svg{max-height:550px}.chart-equations+.chart-plot .chart-mark{opacity:.9}.chart-parameters:empty{display:none}.chart-summary{opacity:.88}
+@media(max-width:600px){.chart-equations{padding:8px}.chart-equation-row{grid-template-columns:7px minmax(0,1fr) 44px 44px;gap:4px}.chart-equation-input{font-size:16px;min-height:44px;padding:6px}.chart-equation-action,.chart-equations-head .chart-button{min-height:44px!important}.chart-navigation svg{min-height:190px}.chart-tip{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.chart-feature{transition:none}}
+
+/* 3D plotting uses the same Studio theme and compact, responsive controls as ordinary charts. */
+.studio-chart-3d {min-width:0;box-sizing:border-box;overflow:hidden}
+.studio-chart-3d .chart-head{align-items:center}
+.chart3d-plot{position:relative;min-width:0;margin:10px 0 0;background:radial-gradient(ellipse at 50% 42%,color-mix(in srgb,var(--panel-2,#302822) 87%,var(--accent,#cb9b7c)),var(--field,#211c19) 90%);border:1px solid var(--border,#5e4d44);border-radius:14px;overflow:hidden}
+.chart3d-canvas{display:block;width:100%;height:clamp(280px,48vh,540px);max-width:100%;touch-action:none;cursor:grab;outline:none}
+.chart3d-canvas.is-dragging{cursor:grabbing}
+.chart3d-canvas:focus-visible{outline:2px solid var(--accent,#cb9b7c);outline-offset:-3px}
+.chart3d-hover{position:absolute;z-index:2;pointer-events:none;white-space:normal;overflow-wrap:anywhere;max-width:calc(100% - 12px);padding:6px 9px;border-radius:8px;color:var(--text,#eee);background:var(--panel,#302822);border:1px solid var(--border,#5e4d44);box-shadow:0 6px 18px #0005;font-size:12px;font-variant-numeric:tabular-nums}
+.chart3d-hover[hidden],.chart3d-error[hidden]{display:none}
+.chart3d-info{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:11px;color:var(--muted,#aa9990)}
+.chart3d-legend{display:flex;align-items:center;gap:6px;max-width:100%;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.chart3d-gradient{display:block;width:clamp(42px,8vw,100px);height:7px;flex:none;border-radius:10px;background:linear-gradient(90deg,#4b78a4,#50a69e,#d3b273,#d17058)}
+.chart3d-instructions{flex:1 1 240px;text-align:right}
+.chart3d-status{font-size:11px;margin:6px 0 12px;color:var(--muted,#aa9990);min-height:1.3em;overflow-wrap:anywhere}
+.chart3d-form{display:grid;min-width:0;gap:10px}
+.chart3d-equation{display:flex;align-items:center;gap:7px;font:600 16px system-ui,sans-serif}
+.chart3d-equation input{flex:1;min-width:0;width:100%;padding:8px 10px;font:14px Consolas,monospace}
+.chart3d-domains{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px;align-items:end;min-width:0}
+.chart3d-domain{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;border:1px solid var(--border,#5e4d44);border-radius:10px;padding:7px;min-width:0;margin:0}
+.chart3d-domain legend{font-size:11px;color:var(--muted,#aa9990);padding:0 3px}
+.chart3d-domain label{display:flex;align-items:center;gap:4px;min-width:0;font-size:11px;color:var(--muted,#aa9990)}
+.chart3d-domain input{min-width:0;width:100%;font-size:12px;padding:6px 4px;box-sizing:border-box;font-variant-numeric:tabular-nums}
+.chart3d-apply{min-height:39px;padding:7px 13px;border-radius:10px;white-space:nowrap}
+.chart3d-error{font-size:12px;color:var(--danger,#dc8a85);margin:0;overflow-wrap:anywhere}
+.chart3d-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.chart3d-param{display:grid;gap:7px;padding:9px;border:1px solid var(--border,#5e4d44);border-radius:11px;font-size:12px;min-width:0}
+.chart3d-param>span{display:flex;align-items:center;gap:4px;justify-content:space-between}
+.chart3d-param input[type=number]{min-width:0;width:85px;max-width:70%;padding:5px}
+.chart3d-param input[type=range]{width:100%;min-width:0;accent-color:var(--accent,#cb9b7c)}
+@media(max-width:600px){.chart3d-canvas{height:clamp(245px,44vh,370px)}.chart3d-domains{grid-template-columns:repeat(2,minmax(0,1fr))}.chart3d-domain label{display:grid;gap:2px}.chart3d-apply{grid-column:1/-1;min-height:44px}.chart3d-info{gap:4px}.chart3d-instructions{text-align:left}.chart3d-equation input,.chart3d-domain input,.chart3d-param input[type=number]{font-size:16px;min-height:44px}.chart3d-param input[type=range]{min-height:30px}}

@@ -68,7 +68,11 @@ try{
  await go('transcription');await evaluate("document.querySelector('.voice-recorder-start').click();true");await until("document.querySelector('.voice-recorder').dataset.recording==='true'");await wait(800);
  await evaluate("document.querySelector('.voice-recorder-stop').click();true");await until("document.querySelector('.voice-recorder-preview').getAttribute('src')");assert.equal(accepts.length,0);
  await go('image');await go('transcription');await until("document.querySelector('.voice-recorder-preview').getAttribute('src')");
- await evaluate("document.querySelector('.creative-run').click();true");await until("mediaState('transcription').selectedId&&document.querySelector('.creative-stage[data-state=working]')");
+ await evaluate("document.querySelector('.creative-run').click();true");
+ // The working stage can render optimistically while FileReader is still encoding the recording.
+ const ackDeadline=Date.now()+14000;while(!accepts.length&&Date.now()<ackDeadline)await wait(100);
+ assert.equal(accepts.length,1,"Recording must reach the fixture exactly once");
+ await until("mediaState('transcription').selectedId==="+JSON.stringify(accepts[0].id)+"&&document.querySelector('.creative-stage[data-state=working]')");
  assert.equal(accepts.length,1);assert.equal(accepts[0].kind,'transcription');assert.ok(['webm','m4a','ogg'].includes(accepts[0].extension));assert.ok(accepts[0].hasAudio);
  await go('image');await go('transcription');await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await until("document.querySelector('.voice-recorder')");assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth<=2"));
  assert.deepEqual(errors,[]);console.log(JSON.stringify({recording:true,explicitSubmit:true,discard:true,navStopsMic:true,restored:true,mobile:true,errors}));

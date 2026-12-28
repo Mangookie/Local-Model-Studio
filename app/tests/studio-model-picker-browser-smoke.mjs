@@ -27,6 +27,24 @@ try{
 
 
  const checks=[];await evaluate("go('chat');true");await until("!!document.querySelector('.chat-model-trigger')");
+ assert.equal(await evaluate("currentChat().model"),'qwen2.5-coder:7b','new chats default to Qwen Coder 7B');
+ assert.equal(await evaluate("(()=>{const e=document.querySelector('.chat-empty');return e?.childElementCount===1&&e?.firstElementChild?.tagName==='H2'&&CHAT_WELCOME_LINES.includes(e.firstElementChild.textContent)})()"),true,'empty chat contains only the heading');
+ await evaluate("go('home');true");await until("document.querySelector('.home-context .chat-default-model-select')?.options.length>1");
+ assert.equal(await evaluate("document.querySelector('.chat-default-model-select').value"),'qwen2.5-coder:7b');
+ const arrows=await evaluate("(()=>{const a=document.querySelector('.home-model-arrow'),b=document.querySelector('.home-agent-link>.line-icon'),d=document.querySelector('.home-model-value'),r=a.getBoundingClientRect(),q=b.getBoundingClientRect();return {same:a.innerHTML===b.innerHTML,dx:Math.abs(r.right-q.right),w:r.width,h:r.height,x:r.x+r.width/2,y:r.y+r.height/2,native:getComputedStyle(d,'::picker-icon').display,supported:CSS.supports('appearance','base-select')}})()");
+ assert.ok(arrows.same&&arrows.dx<2&&arrows.w===17&&arrows.h===17,JSON.stringify(arrows));
+ if(arrows.supported){assert.equal(arrows.native,'none');await send('Input.dispatchMouseEvent',{type:'mousePressed',x:arrows.x,y:arrows.y,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:arrows.x,y:arrows.y,button:'left',clickCount:1});await until("document.querySelector('.home-model-value').matches(':open')",3000);await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until("!document.querySelector('.home-model-value').matches(':open')",3000);}
+
+ await evaluate("(()=>{const d=document.querySelector('.chat-default-model-select');d.value='qwen3.5:4b';d.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+ assert.equal(await evaluate("currentChat().model"),'qwen2.5-coder:7b','changing default does not overwrite existing chat');
+ assert.equal(await evaluate("preferredChatModel()"),'qwen3.5:4b');
+ await evaluate("go('chat');document.querySelector('.chat-model-trigger').click();true");await until("document.querySelector('.chat-model-dialog')?.open");
+ assert.equal(await evaluate("document.querySelectorAll('.chat-default-model-select,.chat-default-settings').length"),0);
+ await evaluate("document.querySelector('.chat-model-dialog').close();newChat();render();true");await until("currentChat().model==='qwen3.5:4b'");
+ await evaluate("go('models');true");await until("document.querySelector('.catalog-hero')");assert.equal(await evaluate("document.querySelectorAll('.chat-default-model-select,.chat-default-settings').length"),0);
+ await evaluate("go('home');true");await until("document.querySelector('.chat-default-model-select')?.value==='qwen3.5:4b'");
+ await evaluate("(()=>{const d=document.querySelector('.chat-default-model-select');d.value='qwen2.5-coder:7b';d.dispatchEvent(new Event('change',{bubbles:true}));go('chat');return true})()");
+ await until("document.querySelector('.chat-model-trigger')");
  for(const [w,h,mobile] of [[1440,900,false],[768,900,true],[390,844,true],[320,680,true]]){
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:1});await wait(180);
   for(const light of [false,true]){
@@ -37,7 +55,7 @@ try{
     const state=await evaluate("(()=>{const l=document.querySelector('.chat-model-list'),rows=[...l.querySelectorAll('.chat-model-option')],d=l.closest('dialog').getBoundingClientRect(),lr=l.getBoundingClientRect();return {identity:rows.every((r,i)=>r===window.__pickerNodes[i]),focus:document.activeElement===window.__pickerFocus,anchorDelta:Math.abs(window.__pickerAnchor.getBoundingClientRect().top-window.__pickerTop),count:rows.length,overlap:rows.some((r,i)=>i>0&&rows[i-1].getBoundingClientRect().bottom>r.getBoundingClientRect().top+.5),contentFit:rows.every(r=>{const box=r.getBoundingClientRect(),copy=r.querySelector('.chat-model-copy').getBoundingClientRect();return copy.bottom<=box.bottom+1&&copy.right<=box.right+1&&box.right<=lr.right+1}),bounds:[d.left,d.right,d.top,d.bottom],freeText:rows.some(r=>r.innerText.includes('свободно '+"+JSON.stringify(String(free).replace('.',','))+")),countText:document.querySelector('.chat-model-count').textContent}})()");
     assert.ok(state.identity&&state.focus&&state.anchorDelta<=2&&state.count===start.count&&!state.overlap&&state.contentFit&&state.bounds[0]>=0&&state.bounds[1]<=w+1&&state.bounds[2]>=0&&state.bounds[3]<=h+1&&state.freeText,JSON.stringify(state));checks.push({w,h,light,free,...state});
    }
-   if(w===390){const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'STUDIO-AUDIT-EVIDENCE-20261224','iteration4-model-picker-'+(light?'light':'dark')+'.png'),Buffer.from(shot.data,'base64'))}
+   if(w===390){const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(temp,'model-picker-'+(light?'light':'dark')+'.png'),Buffer.from(shot.data,'base64'))}
    await evaluate("(()=>{const s=document.querySelector('.chat-model-dialog input[type=search]');s.focus();s.value='qwen2.5-coder:1.5b';s.dispatchEvent(new Event('input',{bubbles:true}));return true})()");assert.equal(await evaluate("document.querySelectorAll('.chat-model-option').length"),1);await evaluate("document.querySelector('.chat-model-dialog input[type=search]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));true");await until("!document.querySelector('.chat-model-dialog').open");assert.match(await evaluate("document.querySelector('.chat-model-trigger').innerText"),/Coder.*1.5|Coder.*1,5/i);
   }
  }

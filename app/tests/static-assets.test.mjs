@@ -54,3 +54,14 @@ test('public shell HTTP encodes exact bytes, variants, HEAD, 304, immediate edit
   const actual=await fs.realpath(root),parent=await fs.realpath(os.tmpdir());if(path.dirname(actual)===parent&&path.basename(actual).startsWith('studio-static-test-'))await fs.rm(actual,{recursive:true,force:true});
  }
 });
+
+test('every local script, stylesheet and icon linked in the real shell is explicitly served', async()=>{
+ const html=await fs.readFile(new URL('../public/index.html',import.meta.url),'utf8');
+ const server=await fs.readFile(new URL('../server.mjs',import.meta.url),'utf8');
+ const manifest=server.slice(server.indexOf('const staticFiles = new Map(['),server.indexOf('const serveStatic='));
+ const paths=[...html.matchAll(/(?:src|href)="(\/[^?#"]+)(?:[?#][^"]*)?"/g)].map(m=>m[1]);
+ for(const asset of new Set(paths)){
+   assert.ok(manifest.includes("'"+asset+"'"),'Missing static route '+asset);
+   await fs.access(new URL('../public'+asset,import.meta.url));
+ }
+});

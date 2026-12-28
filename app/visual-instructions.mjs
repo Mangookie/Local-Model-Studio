@@ -1,6 +1,7 @@
 export function visualRequest(text){
   const s=String(text||'');
   if(visualOptOut(s))return null;
+  if(globalThis.StudioChart3D?.wantsSurface(s))return 'surface3d';
   if(/(?:сравни.{0,30}(?:версии|код)|покажи изменения|\bdiff\b|\bcode review\b)/iu.test(s))return 'diff';
   if(/(?:чек.?лист|список задач|checklist)/iu.test(s))return 'checklist';
   return /(?:учебн.{0,12}карточ|флеш.?карт|flashcards?|карточки для запоминания)/iu.test(s)?'cards':
@@ -11,10 +12,11 @@ export function visualOptOut(text){
 }
 export function visualIntent(text,explicit){
   if(explicit==='off'||visualOptOut(text))return 'off';
-  return visualRequest(text)||(['chart','cards','diff','checklist'].includes(explicit)?explicit:'auto');
+  return visualRequest(text)||(['chart','surface3d','cards','diff','checklist'].includes(explicit)?explicit:'auto');
 }
 const autoChartCue=/(?:задач[ауеи].{0,80}параметр|реш[аеи].{0,45}параметр|уравнен.{0,80}параметр|параметр.{0,80}(?:уравнен|решен|корн)|исследуй\s+функци|найди.{0,80}(?:экстремум|корни\s+функции)|(?:solve|equation|roots?).{0,80}parameter|parameter.{0,80}(?:solve|equation|roots?))/iu;
 export function visualGuide(kind){
+  if(kind==='surface3d')return "Для трёхмерной математической поверхности дай объяснение и один блок studio-chart со строгим JSON: {\"type\":\"surface3d\",\"title\":\"Поверхность\",\"expression\":\"sin(x)*cos(y)\",\"xDomain\":[-5,5],\"yDomain\":[-5,5]}. Используй заданное уравнение z=f(x,y), допустимы x,y,+,-,*,/^, sin,cos,sqrt и обычные функции; параметры задаются явно. Не выдумывай формулу, если исходных данных нет. Не используй JS или Python вместо JSON.";
   if(kind==='diff')return 'Для сравнения двух предоставленных версий после объяснения верни JSON в отдельном Markdown-блоке studio-diff: {"title":"Изменения","before":"исходный фактический текст","after":"предложенная версия"}. Не выдумывай исходник; если его нет, попроси прислать. Код не исполняется и не применяется автоматически.';
   if(kind==='checklist')return 'После объяснения верни JSON в отдельном Markdown-блоке studio-checklist: {"title":"План","items":["Конкретное действие"]}. 1–50 пунктов. Только относящиеся к задаче действия.';
   if(kind==='cards')return 'Когда пользователь просит карточки для учёбы, после краткого объяснения верни JSON в отдельном блоке с языком studio-cards: {"title":"Тема","cards":[{"question":"Вопрос","answer":"Ответ"}]}. От 1 до 40 карточек, только фактический текст.';
@@ -29,7 +31,7 @@ export function addVisualGuide(messages,kind,originalPrompt){
   // When the original formula is safely parsed, Studio draws it itself. Do not
   // spend small-model context and tokens hallucinating a second chart or code.
   const deterministic=(resolved==='chart'||(resolved==='auto'&&autoChartCue.test(source)))&&!visualOptOut(source)&&!/(?:напиши|приведи|покажи|создай|сгенерируй)\s+(?:программный\s+)?код|\b(?:write|show|generate)\s+(?:the\s+)?code\b/iu.test(source)&&explicitFormulaChart(source,true);
-  const guide=deterministic?'Studio автоматически построит интерактивный график из исходной формулы и добавит ползунки прямо в ответ. График уже обеспечен приложением. Дай только математическое объяснение: роль параметров, направление изменения, важные точки и область определения. Не генерируй JSON и программный код для графика.':visualGuide(resolved);if(!guide)return messages;
+  const guide=resolved==='surface3d'&&globalThis.StudioChart3D?.surfaceFromPrompt(source)?'Studio построит 3D-поверхность по исходной формуле автоматически. Объясни свойства функции без дублирования JSON.':deterministic?'Studio автоматически построит интерактивный график из исходной формулы и добавит ползунки прямо в ответ. График уже обеспечен приложением. Дай только математическое объяснение: роль параметров, направление изменения, важные точки и область определения. Не генерируй JSON и программный код для графика.':visualGuide(resolved);if(!guide)return messages;
   const copy=messages.map(m=>({...m}));
   if(copy[0]?.role==='system')copy[0].content=String(copy[0].content||'')+'\n\n'+guide;
   else copy.unshift({role:'system',content:guide});
@@ -196,8 +198,8 @@ function normalizeChartBlocks(text,allowAlias=false){
  const value=String(text||'').replace(chartFencePattern(),(all,prefix,label,json)=>{
    if(label.toLowerCase()!=='studio-chart'&&!allowAlias)return all;
    if(json.length>150000)return all;
-   try{const parsed=JSON.parse(json);if(!parsed||!['function','line','bar','pie','scatter','histogram','table'].includes(parsed.type))return all;
-     const spec=charts.validate(parsed);valid++;return prefix+fence3+'studio-chart\n'+JSON.stringify(spec)+'\n'+fence3;
+   try{const parsed=JSON.parse(json);if(!parsed||!['function','line','bar','pie','scatter','histogram','table'].includes(parsed.type)&&!globalThis.StudioChart3D?.isSpec(parsed))return all;
+     const spec=globalThis.StudioChart3D?.isSpec(parsed)?globalThis.StudioChart3D.validate(parsed):charts.validate(parsed);valid++;return prefix+fence3+'studio-chart\n'+JSON.stringify(spec)+'\n'+fence3;
    }catch{return all}
  });
  return {value,valid};
@@ -205,7 +207,8 @@ function normalizeChartBlocks(text,allowAlias=false){
 export function finalizeVisualAnswer(text,prompt,{intent,allowAnswerFormula=false}={}){
  const kind=visualIntent(prompt,intent),answer=String(text||'');if(kind==='off')return answer;
  const implicit=kind==='auto'&&autoChartCue.test(String(prompt||''));
- const {value,valid}=normalizeChartBlocks(answer,kind==='chart'||implicit);
+ const {value,valid}=normalizeChartBlocks(answer,kind==='chart'||kind==='surface3d'||implicit);
+ if(kind==='surface3d')return globalThis.StudioChart3D?.attachSurface(value,prompt)??value;
  // Original user equation is preferable to a hallucinated model curve.
  if(kind==='chart'||implicit){
    if(explicitFormulaChart(prompt,true))return attachExactChart(value,prompt,true);

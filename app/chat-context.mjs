@@ -59,5 +59,5 @@ export function composeModelMessages(messages,local={},webSources){
     });
     omitted+=originalCount-files.length;
   }
-  return {messages:result,context:{files,omitted,truncated,webSources:included}};
+  return {messages:result,context:{files,omitted,truncated,webSources:included,snapshot:{guidance:guide,project,web}}};
 }

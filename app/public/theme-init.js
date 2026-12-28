@@ -10,9 +10,16 @@ root.classList.toggle('light',light);root.dataset.theme=mode;root.dataset.resolv
   const displayNames={work:'Работа',media:'Медиа',system:'Система'};
   function readState(){
     try{
-      const data=JSON.parse(localStorage.getItem(storageKey)||'[]');
-      return new Set(Array.isArray(data)?data.filter(id=>Object.values(groupIds).includes(id)):[]);
-    }catch{return new Set()}
+      const data=JSON.parse(localStorage.getItem(storageKey)||'["media"]');
+      const state=new Set(Array.isArray(data)?data.filter(id=>Object.values(groupIds).includes(id)):[]);
+      // Apply the requested default once to earlier browser profiles as well.
+      // Subsequent manual choices stay persistent.
+      if(localStorage.getItem('localAIMediaDefaultV2')!=='1'){
+        state.add('media');localStorage.setItem('localAIMediaDefaultV2','1');
+        localStorage.setItem(storageKey,JSON.stringify([...state]));
+      }
+      return state;
+    }catch{return new Set(['media'])}
   }
   function setup(){
     const nav=document.getElementById('nav');

@@ -30,5 +30,8 @@ test('real Windows local Russian and English spell checks',{skip:process.platfor
   const valid=await service.check({text:'Привет, как дела? Hello, how are you?'});
   assert.equal(valid.errors.length,0);
   await assert.rejects(service.check({text:'x'.repeat(6001)}),{status:400});
+  const abort=new AbortController(),abandoned=service.check({text:'Превет Helo'},{signal:abort.signal});abort.abort();await assert.rejects(abandoned,{status:503});
+  let after;for(let i=0;i<50&&!after;i++){try{after=await service.check({text:'Превет Helo'})}catch(e){if(e.status!==429)throw e;await new Promise(r=>setTimeout(r,25))}}
+  assert.ok(after&&after.errors.length===2,'Abandoned request drains; next request succeeds without worker restart');
  }finally{service.close()}
 });

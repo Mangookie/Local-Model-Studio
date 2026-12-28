@@ -22,6 +22,12 @@ const server=createServer(async(req,res)=>{
  if(p==='/v1/models'){await wait(850);if(mode==='offline')return reply(503,{error:'fixture offline'});if(mode==='invalid')return reply(401,{error:'fixture invalid'});return reply(200,{data:[]})}
  if(p==='/v1/system/status')return reply(200,{gpu:null,ram:{used:4000000000,total:16000000000},models:0,total:0,queue:0,running:false});
  if(p==='/v1/jobs')return reply(200,[]);
+ if(p==='/v1/speech/voices'){
+ const packages=JSON.parse(await fs.readFile(new URL('../speech-voices.json',import.meta.url),'utf8')).packages;
+ const groups=packages.map(p=>({engine:p.engine,label:p.label,language:p.language,voices:(p.voices??Array.from({length:p.range.end-p.range.start+1},(_,i)=>({id:p.range.prefix+i,label:p.range.labelPrefix+' '+String(i+1).padStart(3,'0')}))).map(v=>({id:v.id,label:v.label,language:p.language,engine:p.engine}))}));
+ return reply(200,{groups,total:groups.reduce((n,g)=>n+g.voices.length,0)});
+
+ }
  if(p.startsWith('/v1/'))return reply(200,{projects:[],files:[],data:[]});
  const f=p==='/'?'index.html':p.slice(1);if(!files.has(f)||f.includes('/')){res.writeHead(404);res.end();return}
  try{res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream','Cache-Control':'no-store'});res.end(await fs.readFile(path.join(publicDir,f)))}catch{res.end()}
@@ -58,7 +64,7 @@ try{
  mode='ok';await evaluate("document.querySelector('#startup-retry').click();true");
  await until("document.documentElement.dataset.boot==='ready'&&document.querySelector('#shell').dataset.page==='image'");
  check(await evaluate("document.querySelector('#login').classList.contains('hidden')"),'retry opens original section');
- await evaluate("window.__returnFocus=document.querySelector('#safe-mode-button');__returnFocus.focus();if(document.activeElement!==__returnFocus)throw Error('Fixture launch control did not receive focus');window.__confirmed=null;confirmAction('Тест подтверждения','Только искусственные данные').then(v=>window.__confirmed=v);true");
+ await evaluate("window.__returnFocus=document.querySelector('#studio-nav-group-media');__returnFocus.focus();if(document.activeElement!==__returnFocus)throw Error('Fixture launch control did not receive focus');window.__confirmed=null;confirmAction('Тест подтверждения','Только искусственные данные').then(v=>window.__confirmed=v);true");
  await until("document.querySelector('.confirm-card')&&document.activeElement.textContent==='Отмена'");
  check(await evaluate("(()=>{const d=document.querySelector('.confirm-card');return document.getElementById(d.getAttribute('aria-labelledby')).textContent==='Тест подтверждения'&&document.getElementById(d.getAttribute('aria-describedby')).textContent==='Только искусственные данные'})()"),'confirmation accessible name and description');
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:8});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:8});
@@ -67,7 +73,95 @@ try{
  check(await evaluate("document.activeElement.textContent==='Отмена'"),'Tab wraps within confirmation');
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  await until("window.__confirmed===false&&!document.querySelector('.confirm-card')");await until("document.activeElement===window.__returnFocus");check(await evaluate("document.activeElement===window.__returnFocus"),'Esc closes and restores previous focus');
+ // Local safety is a direct composer control in every chat mode. The entire
+ // fixture runs with a temporary browser profile and a mock local server.
+ await evaluate("go('chat');true");await until("document.querySelector('.composer-safety-direct')?.offsetWidth>0");
+ check(await evaluate("Array.from(document.querySelector('.chat-work-mode').options).map(o=>o.value).join(',')==='chat,quick,deep'"),'only three modes in selector');
+ for(const mode of ['chat','quick','deep']){
+   await evaluate("(()=>{const s=document.querySelector('.chat-work-mode');s.value="+JSON.stringify(mode)+";s.dispatchEvent(new Event('change'));return true})()");
+   check(await evaluate("document.querySelector('.composer-safety-direct').offsetWidth>0&&document.querySelector('.composer-safety-direct').getAttribute('aria-pressed')==='true'"),'direct safety control in '+mode);
+ }
+ await evaluate("document.querySelector('.composer-safety-direct').click();true");await until("document.querySelector('.confirm-card')");await evaluate("document.querySelector('.confirm-card .ghost').click();true");await until("!document.querySelector('.confirm-card')");
+ check(await evaluate("localSafeMode()&&document.querySelector('.composer-safety-direct').getAttribute('aria-pressed')==='true'"),'cancel leaves local safety enabled');
+ await evaluate("document.querySelector('.composer-safety-direct').click();true");await until("document.querySelector('.confirm-card')");await evaluate("document.querySelector('.confirm-card .danger').click();true");await until("document.querySelector('.composer-safety-direct').getAttribute('aria-pressed')==='false'");
+ check(await evaluate("!localSafeMode()&&document.querySelector('.composer-safety-direct').getAttribute('aria-pressed')==='false'"),'confirmed switch updates local preference');
+ await evaluate("go('home');true");await until("document.querySelector('#shell').dataset.page==='home'");
+ check(await evaluate("!document.querySelector('#safe-mode-button,.composer-safety-direct')"),'overview has no safety control');
+ check(await evaluate("getComputedStyle(document.querySelector('.status-chip')).display==='none'"),'healthy server badge is hidden');
+ check(await evaluate("(()=>{const e=document.querySelector('.status-chip');e.classList.add('offline');const visible=getComputedStyle(e).display!=='none';e.classList.remove('offline');return visible})()"),'offline warning remains visible on overview');
+ check(await evaluate("!document.querySelector('#secret-panel-button')"),'no secret button on overview');
+ await evaluate("go('devices');true");await until("document.querySelector('.sd-root #secret-panel-button')");
+ check(await evaluate("(()=>{const b=document.querySelector('.sd-refresh'),s=getComputedStyle(b);return s.whiteSpace==='nowrap'&&b.scrollWidth<=b.clientWidth+1&&!!document.querySelector('.sd-key-settings #secret-panel-button')})()"),'devices refresh does not wrap and secret button is in key settings');
+ await evaluate("go('image');true");await until("document.querySelector('#shell').dataset.page==='image'");
+ check(await evaluate("!document.querySelector('#safe-mode-button,.composer-safety-direct')"),'media tool has no safety control');
+ await evaluate("go('speech');true");await until("document.querySelector('.speech-submit-row .creative-run')");
+ check(await evaluate("!document.querySelector('.creative-submit-panel,.creative-submit-note')&&document.querySelector('.speech-submit-row .creative-run').textContent.includes('Озвучить')"),'speech retains compact action without redundant block');
+ check(await evaluate("document.querySelector('.creative-fields').innerText.includes('(голос: Айдар)')"),'voice marker guidance present');
+ await evaluate("document.querySelector('.speech-submit-row').closest('.creative-fields').querySelector('textarea.creative-prompt').value='Привет';document.querySelector('.studio-media-marker-row button').click();true");
+ await until("document.querySelector('[data-marker-option=baya]')");await evaluate("document.querySelector('[data-marker-option=baya]').click();true");
+ check(await evaluate("document.querySelector('textarea.creative-prompt').value==='(голос: baya) Привет'"),'speech marker inserts a real voice directive');
+ await evaluate("(()=>{document.querySelector('textarea.creative-prompt').value='Hello there';document.querySelector('.studio-media-marker-row button').click();return true})()");
+ await until("document.querySelectorAll('.studio-marker-voice-group').length===3");
+ check(await evaluate("document.querySelectorAll('.studio-marker-voice-group[open]').length===1&&document.querySelectorAll('.studio-marker-voice-group button[data-marker-option]').length===152"),'voice catalog groups collapsed by default');
+ await evaluate("(()=>{const s=document.querySelector('.studio-marker-search');s.value='en_117';s.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ check(await evaluate("document.querySelectorAll('.studio-marker-voice-group button').length===1&&document.querySelector('[data-marker-option=en_117]').getBoundingClientRect().height>0"),'voice search filters 152 voices');
+ await evaluate("document.querySelector('[data-marker-option=en_117]').click();true");
+ check(await evaluate("document.querySelector('textarea.creative-prompt').value==='(голос: en_117) Hello there'&&document.querySelector('[aria-label=\"Язык озвучки\"]').value==='en'&&document.querySelector('[aria-label=\"Режим озвучки\"]').value==='natural'"),'English marker chooses English natural speech in dedicated tool');
+
+ await evaluate("go('chat');true");await until("document.querySelector('.composer-safety-direct')?.getAttribute('aria-pressed')==='false'");
+ await evaluate("(()=>{const s=document.querySelector('.chat-work-mode');s.value='chat';s.dispatchEvent(new Event('change'));const p=document.querySelector('.chat-composer textarea');window.__markerOriginalDraft=p.value;p.value='Белый кот';p.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.chat-composer .studio-marker-trigger').click();return true})()");
+ await until("document.querySelector('[data-marker-category=image]')");
+ await wait(220);const markerPosition=await evaluate("(()=>{const p=document.querySelector('.studio-marker-popup:not(.hidden)'),b=document.querySelector('.composer-media-marker'),r=b.getBoundingClientRect(),m=p.getBoundingClientRect();return {hidden:b.hidden,anchor:p.dataset.markerAnchor,placement:p.dataset.markerPlacement,markerLeft:r.left,popupLeft:m.left,popupRight:m.right,viewport:innerWidth}})()");check(!markerPosition.hidden&&markerPosition.anchor==='floating'&&(Math.abs(markerPosition.popupLeft-markerPosition.markerLeft)<=2||Math.abs(markerPosition.popupRight-markerPosition.markerLeft+8)<=2||markerPosition.popupLeft<=9||markerPosition.popupRight>=markerPosition.viewport-9),'manual media opens from the same floating marker '+JSON.stringify(markerPosition));await evaluate("document.querySelector('[data-marker-category=image]').click();true");
+ await until("document.querySelector('[data-marker-option=Акварель]')");await evaluate("document.querySelector('[data-marker-option=Акварель]').click();true");
+ check(await evaluate("document.querySelector('.chat-composer textarea').value.includes('Создай изображение: Белый кот')&&document.querySelector('.chat-composer textarea').value.includes('Стиль: Акварель')"),'chat media marker inserts action and style');
+ check(await evaluate("chatExecutionMode(currentChat(),document.querySelector('.chat-composer textarea').value)==='quick'"),'normal chat routes marked media to quick workflow');
+ check(await evaluate("(()=>{const b=document.querySelector('.composer-media-marker'),r=b.getBoundingClientRect(),g=b.querySelector('svg').getBoundingClientRect(),c=document.querySelector('.chat-composer').getBoundingClientRect();return !!b.closest('.studio-composer-rail')&&r.right<=c.left&&g.left>=r.left&&g.right<=r.right&&Math.abs((g.top+g.bottom)-(r.top+r.bottom))<=3&&getComputedStyle(b.querySelector('.studio-marker-label')).display==='none'})()"),'desktop marker lives outside composer in shared rail');
+ check(await evaluate("(()=>{const b=document.querySelector('.composer-media-marker').getBoundingClientRect(),r=document.querySelector('.studio-composer-rail').getBoundingClientRect(),c=document.querySelector('.chat-composer').getBoundingClientRect();return Math.abs(r.height-c.height)<=2&&Math.abs(b.height-r.height)<=2})()"),'isolated media button fills the entire composer height');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value='Озвучь Привет, мир';p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ await until("!document.querySelector('.studio-auto-marker').hidden");
+ check(await evaluate("document.querySelector('.studio-auto-marker').getAttribute('aria-label').includes('Озвучка')"),'typing speech intent shows contextual marker');
+ await evaluate("document.querySelector('.studio-auto-marker').click();true");await until("document.querySelector('[data-marker-option=baya]')");
+ check(await evaluate("!document.querySelector('[data-marker-category=image]')&&document.querySelector('.studio-auto-hint').textContent.includes('Озвучка')"),'auto marker opens directly to voice selection');
+ await evaluate("document.querySelector('[data-marker-option=baya]').click();true");
+ check(await evaluate("document.querySelector('.chat-composer textarea').value==='Озвучь: (голос: baya) Привет, мир'&&document.querySelector('.studio-auto-marker').hidden"),'chosen voice preserves literal text and dismisses suggestion');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value='Озвучь Привет, мир';p.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.chat-composer .studio-marker-trigger').click();return true})()");
+ await until("document.querySelector('[data-marker-category=speech]')");await evaluate("document.querySelector('[data-marker-category=speech]').click();true");
+ await until("document.querySelector('.studio-marker-search')");
+ await evaluate("(()=>{const s=document.querySelector('.studio-marker-search');s.value='Александр';s.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ check(await evaluate("document.querySelectorAll('.studio-marker-voice-group button').length===1&&document.querySelector('[data-marker-option=ru_alexandr]').getBoundingClientRect().height>0"),'Russian voice search works in ordinary chat');
+ await evaluate("document.querySelector('[data-marker-option=ru_alexandr]').click();true");
+ check(await evaluate("document.querySelector('.chat-composer textarea').value==='Озвучь: (голос: ru_alexandr) Привет, мир'&&chatExecutionMode(currentChat(),document.querySelector('.chat-composer textarea').value)==='quick'"),'new Russian marker submits actual speech workflow from chat');
+
+ // Regression: a second command gets its own suggestion and never changes the first voice.
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value='Озвучь: (голос: baya) Привет!\\nозвучь';p.setSelectionRange(p.value.length,p.value.length);p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ await until("!document.querySelector('.studio-auto-marker').hidden");
+ check(await evaluate("document.querySelector('.studio-auto-marker').title.includes('фрагмент 2')"),'second command offers its own voice immediately');
+ await evaluate("document.querySelector('.studio-auto-marker').click();true");await until("document.querySelector('[data-marker-option=aidar]')");
+ await evaluate("document.querySelector('[data-marker-option=aidar]').click();true");
+ check(await evaluate("document.querySelector('.chat-composer textarea').value==='Озвучь: (голос: baya) Привет!\\nОзвучь: (голос: aidar) '&&document.querySelector('.studio-auto-marker').hidden"),'voice assignment edits only current block');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value+='Ответ. () Не озвучивать.\\nозвучь Третий.';p.setSelectionRange(p.value.length,p.value.length);p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ await until("!document.querySelector('.studio-auto-marker').hidden");
+ check(await evaluate("document.querySelector('.studio-auto-marker').title.includes('фрагмент 3')"),'a third command is independently suggested after closing delimiter');
+ await evaluate("document.querySelector('.studio-auto-marker').click();true");await until("document.querySelector('[data-marker-option=xenia]')");
+ await evaluate("document.querySelector('[data-marker-option=xenia]').click();true");
+ check(await evaluate("window.StudioChatIntent.speechLiteral(document.querySelector('.chat-composer textarea').value)==='(голос: baya) Привет!\\n(голос: aidar) Ответ.\\n(голос: xenia) Третий.'"),'literal payload excludes stop marker and comments');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value='Озвучь: (голос: baya) Привет!\\nНе озвучивать это.';p.setSelectionRange(p.value.length,p.value.length);p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ check(await evaluate("document.querySelector('.studio-auto-marker').hidden&&window.StudioChatIntent.speechLiteral(document.querySelector('.chat-composer textarea').value)==='(голос: baya) Привет!'"),'plain next paragraph is not spoken');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value='Создай изображение кота';p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");await until("!document.querySelector('.studio-auto-marker').hidden");await evaluate("document.querySelector('.studio-auto-marker').click();true");await until("document.querySelector('.studio-marker-dismiss')");await evaluate("document.querySelector('.studio-marker-dismiss').click();true");
+ check(await evaluate("document.querySelector('.studio-auto-marker').hidden&&document.querySelector('.chat-composer textarea').value==='Создай изображение кота'"),'declining suggestion leaves prompt unchanged');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value+=' в лесу';p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ check(await evaluate("document.querySelector('.studio-auto-marker').hidden"),'dismissed task does not nag while typing');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value='Как создать изображение?';p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ check(await evaluate("document.querySelector('.studio-auto-marker').hidden"),'explanation is not an automatic media task');
+ await evaluate("(()=>{const p=document.querySelector('.chat-composer textarea');p.value=window.__markerOriginalDraft;p.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ await evaluate("document.querySelector('.composer-safety-direct').click();true");await until("localSafeMode()&&document.querySelector('.composer-safety-direct').getAttribute('aria-pressed')==='true'");
+ await send('Emulation.setDeviceMetricsOverride',{width:320,height:680,deviceScaleFactor:1,mobile:true});await wait(180);
+ check(await evaluate("document.querySelector('.composer-safety-direct').offsetWidth>0&&document.documentElement.scrollWidth<=innerWidth+2"),'safety control fits 320px layout');
+ check(await evaluate("(()=>{const b=document.querySelector('.composer-media-marker'),r=b.getBoundingClientRect();return getComputedStyle(b.querySelector('.studio-marker-label')).display==='none'&&r.width>=44&&r.height>=44&&document.documentElement.scrollWidth<=innerWidth+2})()"),'mobile marker is a compact accessible icon without overflow');
+ await evaluate("document.querySelector('.composer-collapse').click();true");await until("document.querySelector('.chat-composer').classList.contains('input-collapsed')");check(await evaluate("document.querySelector('.composer-safety-direct').offsetWidth>0"),'safety visible when composer collapsed');
+ await evaluate("document.querySelector('.composer-collapse').click();true");await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await evaluate("go('image');true");
  await evaluate("toast('Ошибка тестового запроса',true);true");
+ check(await evaluate("document.querySelector('.studio-toast-stack').getBoundingClientRect().top<80"),'toast appears at top');
  check(await evaluate("document.querySelector('.studio-toast[role=alert]')?.innerText.includes('Ошибка тестового запроса')"),'error accessible');
  await evaluate("document.querySelector('.toast-close').click();true");
  check(await evaluate("!document.querySelector('.studio-toast')"),'toast close');

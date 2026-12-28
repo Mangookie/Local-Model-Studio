@@ -24,3 +24,15 @@
  .chat-main .chat-scroll-jump,.chat-scroll-dots{transition:none!important}
  .chat-scroll-jump[data-state="pending"] .chat-scroll-dots i{animation:none}
 }
+
+/* Reveal only newly received content; never animate line layout, old messages or token visibility. */
+@keyframes studioStreamSuffix{from{opacity:.68}to{opacity:1}}
+@keyframes studioStreamRich{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:none}}
+.studio-stream-chunk{animation:studioStreamSuffix 160ms cubic-bezier(.2,.8,.2,1) both}
+.conversation-message.studio-chat-finalized.message-arrival{animation:none}
+.conversation-message.studio-chat-new-result :is(.studio-chart,.studio-cards,.studio-diff,.studio-checklist,.studio-media-card,.chat-saved-attachment,.reply-table-scroll){animation:studioStreamRich 220ms cubic-bezier(.2,.82,.22,1) both}
+.conversation-message.studio-chat-new-result .studio-media-card :is(img,video,audio){animation:studioStreamRich 210ms cubic-bezier(.2,.82,.22,1) both}
+@media (prefers-reduced-motion:reduce){
+ .studio-stream-chunk,.conversation-message.studio-chat-new-result :is(.studio-chart,.studio-cards,.studio-diff,.studio-checklist,.studio-media-card,.chat-saved-attachment,.reply-table-scroll),.conversation-message.studio-chat-new-result .studio-media-card :is(img,video,audio){animation:none!important}
+}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) :is(.studio-stream-chunk,.studio-chat-new-result .studio-chart,.studio-chat-new-result .studio-cards,.studio-chat-new-result .studio-diff,.studio-chat-new-result .studio-checklist,.studio-chat-new-result .studio-media-card,.studio-chat-new-result .chat-saved-attachment,.studio-chat-new-result .reply-table-scroll,.conversation-message.studio-chat-new-result .studio-media-card img,.conversation-message.studio-chat-new-result .studio-media-card video,.conversation-message.studio-chat-new-result .studio-media-card audio){animation:none!important}

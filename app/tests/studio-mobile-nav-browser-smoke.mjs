@@ -6,6 +6,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
 const root=studioPath(new URL('../../',import.meta.url)),chrome=(process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+await fs.mkdir(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224'),{recursive:true});
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'studio-mobile-nav-smoke-')),profile=path.join(temp,'profile');
 import {startFixture} from './studio-browser-fixture.mjs';
 const {server,base}=await startFixture(root);
@@ -26,7 +27,7 @@ try{
  await until("document.querySelector('#shell')&&!document.querySelector('#shell').classList.contains('hidden')&&window.StudioCharts");
 
 
- const pages=await evaluate("[...document.querySelectorAll('#nav button[data-page]')].map(b=>b.dataset.page)");assert.equal(pages.length,21);
+ const pages=await evaluate("[...document.querySelectorAll('#nav button[data-page]')].map(b=>b.dataset.page)");assert.equal(pages.length,20);
  const checks=[];
  for(const [w,h,mobile] of [[1440,900,false],[768,900,true],[390,844,true],[320,680,true],[390,480,true]]){
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:1});await wait(250);
@@ -38,8 +39,8 @@ try{
    assert.equal(await evaluate("getComputedStyle(document.querySelector('#nav')).display"),'none');
    await evaluate("document.querySelector('#mobile-nav-toggle').click();true");await until("document.querySelector('#mobile-nav-toggle').getAttribute('aria-expanded')==='true'");await wait(220);
    const layout=await evaluate("(()=>{const n=document.querySelector('#nav'),r=n.getBoundingClientRect(),rows=[...n.querySelectorAll('button[data-page]')];return {visible:rows.length,minTarget:Math.min(...rows.map(b=>b.getBoundingClientRect().height)),allFit:rows.every(b=>b.getBoundingClientRect().left>=r.left-1&&b.getBoundingClientRect().right<=r.right+1),menu:[r.left,r.right,r.top,r.bottom],viewport:[innerWidth,innerHeight],overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,mainTop:document.querySelector('main').getBoundingClientRect().top,groups:n.querySelectorAll('.nav-group').length,active:n.querySelectorAll('[aria-current=page]').length,scroll:n.scrollHeight>n.clientHeight}})()");
-   assert.ok(layout.visible===21&&layout.minTarget>=44&&layout.allFit&&layout.menu[0]>=0&&layout.menu[1]<=w+1&&layout.menu[3]<=h+1&&layout.overflow<=1&&Math.abs(layout.mainTop-before)<1&&layout.groups===3&&layout.active===1,JSON.stringify(layout));
-   if(w===390&&h===844){const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'STUDIO-AUDIT-EVIDENCE-20261224','iteration4-mobile-menu-'+theme+'.png'),Buffer.from(shot.data,'base64'))}
+   assert.ok(layout.visible===20&&layout.minTarget>=44&&layout.allFit&&layout.menu[0]>=0&&layout.menu[1]<=w+1&&layout.menu[3]<=h+1&&layout.overflow<=1&&Math.abs(layout.mainTop-before)<1&&layout.groups===3&&layout.active===1,JSON.stringify(layout));
+   if(w===390&&h===844){const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224','iteration4-mobile-menu-'+theme+'.png'),Buffer.from(shot.data,'base64'))}
    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true");assert.equal(await evaluate("document.querySelector('#mobile-nav-toggle').getAttribute('aria-expanded')"),'false');
    assert.equal(await evaluate("document.activeElement.id"),'mobile-nav-toggle');
    await evaluate("document.querySelector('#mobile-nav-toggle').click();document.querySelector('main').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));true");assert.equal(await evaluate("document.querySelector('#mobile-nav-toggle').getAttribute('aria-expanded')"),'false');

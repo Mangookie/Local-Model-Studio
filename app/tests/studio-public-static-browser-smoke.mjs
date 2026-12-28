@@ -2,6 +2,7 @@ import {fileURLToPath as studioPath} from 'node:url';
 // Real public login shell smoke: isolated Chrome profile, no account, key or private API calls.
 import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {spawn} from 'node:child_process';import assert from 'node:assert/strict';import {setTimeout as wait} from 'node:timers/promises';
 const root=studioPath(new URL('../../',import.meta.url)),chrome=(process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'),temp=await fs.mkdtemp(path.join(os.tmpdir(),'studio-static-public-')),profile=path.join(temp,'profile');
+await fs.mkdir(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224'),{recursive:true});
 const pending=new Map(),responses=new Map(),extras=new Map(),exceptions=[],requests=[];let seq=0,ws,child;
 function send(method,params={}){return new Promise((resolve,reject)=>{let id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))})}
 async function evaluate(expression){const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error('Browser evaluation failed: '+r.exceptionDetails.text);return r.result.value;}
@@ -25,7 +26,7 @@ try{
   const headers=Object.fromEntries(Object.entries(app.headers).map(([k,v])=>[k.toLowerCase(),v]));
   assert.match(headers['cache-control']||'',/private.*must-revalidate/);assert.ok(headers.etag);assert.match(headers['content-encoding']||'',/br|gzip/);
   const csp=headers['content-security-policy']||'';assert.match(csp,/default-src 'self'/);assert.equal(csp.includes('127.0.0.1:8788'),name==='local');
-  const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'STUDIO-AUDIT-EVIDENCE-20261224','iteration5-public-login-'+name+'.png'),Buffer.from(shot.data,'base64'));
+  const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224','iteration5-public-login-'+name+'.png'),Buffer.from(shot.data,'base64'));
   responses.clear();extras.clear();await send('Page.reload',{ignoreCache:false});await until("document.readyState==='complete'&&typeof window.StudioCharts==='object'&&document.querySelector('#login')&&!document.querySelector('#login').classList.contains('hidden')");await wait(250);
   const conditional=[...responses.entries()].filter(([id,r])=>extras.get(id)===304).map(([id,r])=>new URL(r.url).pathname);
   const other=requests.filter(u=>u.startsWith('http')&&!u.startsWith(url));assert.deepEqual(other,[]);

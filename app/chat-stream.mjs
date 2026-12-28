@@ -23,6 +23,12 @@ export function liveSnapshot(job,input,{text='',phase='preparing',model,stageId=
  const blocked=job.live?.blocked===true||safe.safetyFiltered===true;
  job.live={revision:(job.live?.revision||0)+1,phase:blocked?'filtered':phase,model:String(model||'').slice(0,128),stageId,draft:!!draft,text:blocked?'':safe.text,blocked};
 }
+// Retain only the safe, visible ordinary-chat answer that has already been published.
+export function interruptedChatResult(job){
+ const live=job?.live;
+ if(job?.kind!=='chat'||!['cancelled','error'].includes(job.state)||job.input?.personaDesign===true||live?.draft||live?.blocked||live?.phase!=='answering'||typeof live.text!=='string'||!live.text.trim())return null;
+ return {text:live.text.slice(0,LIMIT),interrupted:job.state};
+}
 export async function readOllamaChat(response,{onUpdate,signal}={}){
  if(!response.body)throw Error('Локальный движок не вернул поток ответа');
  const reader=response.body.getReader(),decoder=new TextDecoder();

@@ -10,6 +10,7 @@
   {"id":"qwen4:35b-a3b","label":"Qwen 4 · 35B-A3B","kind":"chat","size":"37 ГБ","description":"Новейшее поколение Qwen","tier":"Эксперимент"},
   {"id":"Realistic_Vision_V6.0_NV_B1.safetensors","label":"Realistic Vision V6","kind":"image","size":"4,27 ГБ","description":"Фотореалистичные изображения","tier":"Качество"},
   {"id":"DreamShaper_8_pruned.safetensors","label":"DreamShaper 8","kind":"image","size":"2,13 ГБ","description":"Иллюстрации и концепт-арт","tier":"Качество"},
+  {"id":"qwen_image_2.1_turbo_int8_convrot.safetensors","label":"Qwen-Image 2.1 Turbo","kind":"image","size":"16,1 ГиБ","description":"Генерация изображений по тексту, 8 шагов. Требует не менее 24 ГиБ свободной ОЗУ; на слабых ПК запуск заблокирован.","tier":"Тяжёлый","workflow":"qwen-image21"},
   {"id":"lcm-lora-sdv1-5","label":"LCM-LoRA","kind":"image-addon","size":"~100 МБ","description":"Ускорение генерации SD 1.5","tier":"Быстрый"},
   {"id":"realesrgan-x4plus","label":"Real-ESRGAN","kind":"upscale","size":"~70 МБ","description":"Улучшение деталей и разрешения фото","tier":"Быстрый"},
   {"id":"animatediff","label":"AnimateDiff","kind":"video","size":"1,82 ГБ","description":"Короткие анимации по описанию","tier":"Эксперимент"},

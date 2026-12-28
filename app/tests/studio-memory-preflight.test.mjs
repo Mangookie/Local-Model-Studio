@@ -35,6 +35,10 @@ test('impossible explicit model rejected at queue start without contacting engin
   for(let i=0;i<20&&job.state!=='error';i++){await delay(50);job=await (await fetch(url+'/v1/jobs/'+job.id,{headers:{Authorization:'Bearer '+key}})).json();}
   assert.equal(job.state,'error');assert.match(job.error,/42,0 ГиБ.*4,3 ГиБ/);assert.equal(job.model,'qwen4:35b-a3b');
   assert.equal(engineRequests,0);assert.ok(Date.now()-start<5000);
+  // A standalone opt-in chat calculation does not load the selected language model.
+  const arithmetic=await fetch(url+'/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'qwen4:35b-a3b',messages:[{role:'user',content:'Answer only with the number: 17 + 25.'}],useExactCalculator:true,async:true})});
+  assert.equal(arithmetic.status,202);let arithmeticJob=await arithmetic.json();for(let i=0;i<20&&['queued','running'].includes(arithmeticJob.state);i++){await delay(50);arithmeticJob=await (await fetch(url+'/v1/jobs/'+arithmeticJob.id,{headers:{Authorization:'Bearer '+key}})).json();}
+  assert.equal(arithmeticJob.state,'done',arithmeticJob.error);assert.equal(arithmeticJob.model,'local-exact-calculator');assert.equal(arithmeticJob.result.text,'42');assert.equal(arithmeticJob.metrics.usage,null);assert.equal(engineRequests,0);
   // A standalone exact equation in actual UI quick/balanced mode bypasses the model entirely.
   const calcStart=Date.now();
   const calc=await fetch(url+'/v1/workflow/jobs',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({mode:'quick',priority:'balanced',prompt:'Реши уравнение x^2+x-6=0',planOnly:false})});

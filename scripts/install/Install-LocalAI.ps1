@@ -1,9 +1,10 @@
 param([switch]$SkipOllamaArchive,[switch]$SkipModelPulls,[switch]$OnlyModelPulls,[switch]$RuntimeOnly)
 $ErrorActionPreference = 'Stop'
-$root = $PSScriptRoot
-$downloads = Join-Path $root 'downloads'
-$tools = Join-Path $root 'tools'
-$models = Join-Path $root 'models'
+$root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
+& (Join-Path $root 'scripts\maintenance\Migrate-LocalRuntime.ps1')
+$downloads = Join-Path $root 'local-ai\install-cache'
+$tools = Join-Path $root 'local-ai\tools'
+$models = Join-Path $root 'local-ai\models'
 New-Item -ItemType Directory -Force $downloads,$tools,$models,(Join-Path $root 'logs') | Out-Null
 $log = Join-Path $root 'logs\install.log'
 function Log($Message) { $line = "$(Get-Date -Format s) $Message"; Add-Content -LiteralPath $log $line; Write-Host $line }
@@ -39,7 +40,7 @@ Step 'Ollama runtime' {
         if (-not (Test-Path -LiteralPath $ollamaExe)) { throw 'Ollama binary not found' }
     }
 }
-& (Join-Path $root 'Start-LocalAI.ps1') -StartText
+& (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1') -StartText
 if ($RuntimeOnly) { if(!(Test-Path -LiteralPath $ollamaExe)){throw "Ollama runtime installation failed"}; Log "Runtime ready; add models in Studio when needed."; exit 0 }
 $env:OLLAMA_HOST='127.0.0.1:11434'
 $env:OLLAMA_MODELS=Join-Path $models 'ollama'
@@ -62,7 +63,7 @@ Step 'ComfyUI for GTX 1060' {
         if ($LASTEXITCODE -ne 0) { throw 'ComfyUI extract failed' }
     }
 }
-& (Join-Path $root 'Start-LocalAI.ps1') -StartText
+& (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1') -StartText
 $comfyModels=Join-Path $tools 'ComfyUI_windows_portable\ComfyUI\models'
 Step 'Realistic Vision V6' { Download 'https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE/resolve/main/Realistic_Vision_V6.0_NV_B1.safetensors' (Join-Path $comfyModels 'checkpoints\Realistic_Vision_V6.0_NV_B1.safetensors') }
 Step 'DreamShaper 8' { Download 'https://huggingface.co/Lykon/DreamShaper/resolve/main/DreamShaper_8_pruned.safetensors' (Join-Path $comfyModels 'checkpoints\DreamShaper_8_pruned.safetensors') }
@@ -102,8 +103,8 @@ Step 'Whisper Small' {
 Step 'Silero Russian v5' { Download 'https://models.silero.ai/models/tts/ru/v5_ru.pt' (Join-Path $models 'silero-v5-ru.pt') }
 Step 'Qwen 3.8 27B Q2 K' { Download 'https://huggingface.co/bartowski/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q2_K.gguf' (Join-Path $models 'Qwen3.8-27B-Q2_K.gguf') }
 Step 'Qwen3.8 import into Ollama' {
-    & $ollamaExe create 'qwen3.8:27b-q2' -f (Join-Path $root 'Qwen3.8.Modelfile')
+    & $ollamaExe create 'qwen3.8:27b-q2' -f (Join-Path $root 'local-ai\config\models\Qwen3.8.Modelfile')
     if ($LASTEXITCODE -ne 0) { throw 'Ollama GGUF import failed' }
 }
-& (Join-Path $root 'Start-LocalAI.ps1') -StartText
+& (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1') -StartText
 Log 'Installation stages completed. Review FAILED entries and test models individually.'

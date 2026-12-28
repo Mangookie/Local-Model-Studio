@@ -291,32 +291,130 @@ function excerpt(text,terms,limit){
 }
 export function createProjectWorkspace({root,json,body}){
   root=path.resolve(root);
-  const projectRoot=path.join(root,'Projects'),workspaces=path.join(projectRoot,'Workspaces'),shared=path.join(projectRoot,'_shared'),versions=path.join(shared,'versions'),pointer=path.join(shared,'current.json');
-  let queue=Promise.resolve(),active=0;
+  const projectRoot=path.join(root,'Projects'),workspaces=path.join(projectRoot,'Workspaces'),registry=path.join(root,'data','project-registry'),shared=path.join(root,'data','project-knowledge'),versions=path.join(shared,'versions'),pointer=path.join(shared,'current.json');
+  let queue=Promise.resolve(),active=0,storageSetup=null;
   function locked(action){const run=queue.then(action,action);queue=run.catch(()=>{});return run;}
-  async function ensureRoot(){if(await stat(projectRoot)){await checkDir(root,projectRoot,false);return;}await checkDir(root,root);await ensureDir(root,projectRoot);}
-  async function initKnowledge(){
-    await ensureRoot();
-    if(await stat(pointer)){await checkDir(root,shared,false);return;}
-    await ensureDir(root,versions);
-    const version='baseline',dir=path.join(versions,version);
-    await ensureDir(root,path.join(dir,'skills'));
-    const ruleFile=path.join(dir,'AGENTS.md');
-    if(!await stat(ruleFile))await writeNew(root,ruleFile,Buffer.from(BASE_RULES,'utf8'));
-    if(!await stat(pointer))await writeNew(root,pointer,Buffer.from(JSON.stringify({revision:0,version,skills:[]}),'utf8'));
+  // Validate all objects before moving any legacy service directory. Project
+  // workspaces are not traversed or moved; a pre-workspace legacy archive
+  // remains intact together with its original metadata.
+  async function migrationTree(dir){
+    const paths=[],pending=[dir];
+    while(pending.length){
+      const file=pending.pop(),info=await stat(file);
+      if(!info||info.isSymbolicLink()||!same(file,await fs.realpath(file))||(!info.isDirectory()&&(!info.isFile()||info.nlink!==1)))throw fail(409,'Небезопасный объект в старом реестре проектов');
+      paths.push(file);if(paths.length>12000)throw fail(409,'Слишком много объектов для автоматического переноса реестра');
+      if(info.isDirectory())for(const item of await fs.readdir(file))pending.push(path.join(file,item));
+    }
+    await checkNative([...chainFor(root,path.dirname(dir)),...paths]);
   }
-  async function loadKnowledge(){
-    await initKnowledge();
+  async function setupStorage(){
+    await ensureDir(root,projectRoot);await ensureDir(root,registry);
+    const entries=await fs.readdir(projectRoot,{withFileTypes:true}),plans=[],moved=[];
+    for(const entry of entries){
+      if(entry.name!=='_shared'&&!ID.test(entry.name))continue;
+      const from=path.join(projectRoot,entry.name),to=entry.name==='_shared'?shared:path.join(registry,entry.name);
+      await checkDir(root,from);await checkDir(root,path.dirname(to));
+      if(await stat(to))throw fail(409,'Найден конфликт старого и нового реестра; исходные данные сохранены');
+      if(entry.name!=='_shared'){
+        const meta=JSON.parse((await readFile(root,path.join(from,'project.json'),4096)).text);
+        if(!own(meta)||meta.id!==entry.name||typeof meta.name!=='string')throw fail(409,'Повреждённая запись старого реестра');
+      }
+      await migrationTree(from);
+      plans.push({from,to,info:await checkDir(root,from,false)});
+    }
+    try{
+      for(const plan of plans){
+        await checkDir(root,path.dirname(plan.from));await checkDir(root,path.dirname(plan.to));
+        if(await stat(plan.to)||!identity(plan.info,await checkDir(root,plan.from)))throw fail(409,'Реестр изменился во время переноса');
+        await fs.rename(plan.from,plan.to);moved.push(plan);
+        if(!identity(plan.info,await checkDir(root,plan.to)))throw fail(409,'Перенос реестра не подтверждён');
+      }
+    }catch(error){
+      for(const plan of moved.reverse()){
+        try{await checkDir(root,path.dirname(plan.from));await checkDir(root,path.dirname(plan.to));if(!await stat(plan.from)&&identity(plan.info,await checkDir(root,plan.to)))await fs.rename(plan.to,plan.from)}catch{}
+      }
+      throw error;
+    }
+  }
+  async function ensureRoot(){
+    if(!storageSetup){storageSetup=setupStorage().catch(error=>{storageSetup=null;throw error})}
+    await storageSetup;
+    await checkDir(root,projectRoot,false);await checkDir(root,registry,false);
+  }
+  // One atomic manifest and one fixed rollback snapshot per library.
+  // Markdown files are materialized directly next to them, not in version folders.
+  const flatVerified=new Map();
+  async function replaceSmall(file,bytes,prior){
+    if(!prior)return writeNew(root,file,bytes);
+    const dir=path.dirname(file),di=await checkDir(root,dir),tmp=path.join(dir,'.studio-'+crypto.randomUUID()+'.tmp');let h,ti;
+    try{
+      h=await fs.open(tmp,'wx',0o600);ti=await h.stat();await h.writeFile(bytes);await h.sync();await h.close();h=null;
+      const now=await readBytes(root,file,512*1024);
+      if(now.sha256!==prior.sha256||!identity(now.info,prior.info)||!identity(di,await checkDir(root,dir))||!identity(ti,await fs.lstat(tmp)))throw fail(409,'Файл был изменён другим процессом');
+      await fs.rename(tmp,file);
+      const final=await readBytes(root,file,512*1024);if(final.sha256!==crypto.createHash('sha256').update(bytes).digest('hex'))throw fail(409,'Не удалось подтвердить запись');
+    }finally{if(h)await h.close().catch(()=>{});try{if(ti&&identity(di,await checkDir(root,dir,false))){const st=await stat(tmp);if(st&&identity(ti,st))await fs.unlink(tmp)}}catch{}}
+  }
+  async function readFlatFile(file){return await stat(file)?await readBytes(root,file,512*1024):null}
+  function flatPayload(raw,validated){
+    if(!own(raw)||raw.layout!=='flat-v2')throw fail(503,'Неверный формат библиотеки');
+    return validated(raw.payload);
+  }
+  function flatMap(value,base,global){
+    const map=new Map();if(!value)return map;
+    if(global)map.set(path.join(base,'AGENTS.md'),String(value.rules));
+    for(const skill of value.skills)map.set(path.join(base,...(global?['Templates']:[]),skill.name),skill.content);
+    return map;
+  }
+  async function materializeFlat(base,current,previous,global){
+    const next=flatMap(current,base,global),old=flatMap(previous,base,global);
+    if(global)await ensureDir(root,path.join(base,'Templates'));
+    const operations=[];
+    for(const file of new Set([...next.keys(),...old.keys()])){
+      const desired=next.get(file),prior=old.get(file),actual=await readFlatFile(file),contents=actual?.raw.toString('utf8');
+      if(desired!==undefined&&contents===desired||desired===undefined&&!actual)continue;
+      if(actual&&contents!==prior)throw fail(409,'Файл навыка или правил изменён вне Studio; исходник сохранён: '+path.basename(file));
+      operations.push({file,desired,actual});
+    }
+    for(const op of operations){
+      if(op.desired!==undefined)await replaceSmall(op.file,Buffer.from(op.desired,'utf8'),op.actual);
+      else if(op.actual){
+        const checked=await readBytes(root,op.file,512*1024);
+        if(checked.sha256!==op.actual.sha256||!identity(checked.info,op.actual.info))throw fail(409,'Файл изменился');
+        await fs.unlink(op.file);
+      }
+    }
+  }
+  async function loadFlat(base,manifest,validated,global=false,force=false){
+    const current=await readFlatFile(manifest);if(!current)return null;
+    const raw=JSON.parse(current.raw.toString('utf8'));if(raw.layout!=='flat-v2')return null;
+    const value=flatPayload(raw,validated);
+    if(force||flatVerified.get(manifest)!==current.sha256){
+      const prior=await readFlatFile(path.join(base,'previous.json'));
+      const previous=prior?flatPayload(JSON.parse(prior.raw.toString('utf8')),validated):null;
+      await materializeFlat(base,value,previous,global);flatVerified.set(manifest,current.sha256);
+    }
+    return value;
+  }
+  async function commitFlat(base,manifest,old,value,validated,global=false){
+    value=validated(value);
+    const prior=await readFlatFile(manifest),prevPath=path.join(base,'previous.json');
+    if(old){const oldBytes=Buffer.from(JSON.stringify({layout:'flat-v2',payload:old}),'utf8');await replaceSmall(prevPath,oldBytes,await readFlatFile(prevPath))}
+    const bytes=Buffer.from(JSON.stringify({layout:'flat-v2',payload:value}),'utf8');await replaceSmall(manifest,bytes,prior);
+    flatVerified.delete(manifest);await materializeFlat(base,value,old,global);
+    flatVerified.set(manifest,crypto.createHash('sha256').update(bytes).digest('hex'));return value;
+  }
+  async function loadLegacyKnowledge(includeSkills=true){
     let state;try{state=JSON.parse((await readFile(root,pointer,16384)).text);}catch(e){throw fail(503,'Не удалось прочитать общие правила');}
     if(!own(state)||!Number.isSafeInteger(state.revision)||state.revision<0||
       !(state.version==='baseline'||ID.test(state.version))||!Array.isArray(state.skills)||state.skills.length>10)
       throw fail(503,'Общие правила повреждены');
     const dir=path.join(versions,state.version);
     await checkDir(root,dir,false);
-    const names=state.skills.map(skillName);
+    const names=includeSkills?state.skills.map(skillName):[];
     const ruleFile=path.join(dir,'AGENTS.md');
     const paths=names.map(n=>path.join(dir,'skills',n));
-    await checkNative([...chainFor(root,path.join(dir,'skills')),ruleFile,...paths]);
+    await checkNative([...chainFor(root,includeSkills?path.join(dir,'skills'):dir),ruleFile,...paths]);
     const rules=(await readFile(root,ruleFile,128*1024,false)).text;
     const skills=[];
     if(names.length){
@@ -324,57 +422,135 @@ export function createProjectWorkspace({root,json,body}){
     }
     return knowledgePayload({revision:state.revision,rules,skills});
   }
-  async function saveKnowledge(input){
-    const payload=knowledgePayload(input),old=await loadKnowledge();
-    if(payload.revision!==old.revision)throw fail(409,'Правила изменились; обновите редактор');
-    if(old.revision>=1000)throw fail(409,'Лимит сохранённых редакций правил');
-    const revision=old.revision+1,version=crypto.randomUUID(),dir=path.join(versions,version);
-    await ensureDir(root,path.join(dir,'skills'));
-    await writeNew(root,path.join(dir,'AGENTS.md'),Buffer.from(payload.rules,'utf8'));
-    for(const s of payload.skills)await writeNew(root,path.join(dir,'skills',s.name),Buffer.from(s.content,'utf8'));
-    const prior=await fileInfo(root,pointer),dirInfo=await checkDir(root,shared),tmp=path.join(shared,'.studio-'+crypto.randomUUID()+'.tmp');
-    let tmpId;
-    try{
-      const h=await fs.open(tmp,'wx',0o600);
-      try{tmpId=await h.stat();await h.writeFile(JSON.stringify({revision,version,skills:payload.skills.map(s=>s.name)}),'utf8');await h.sync();}finally{await h.close();}
-      if(!identity(prior,await fileInfo(root,pointer))||!identity(dirInfo,await checkDir(root,shared))||!identity(tmpId,await fs.lstat(tmp)))throw fail(409,'Файл правил изменился');
-      await fs.rename(tmp,pointer);
-    }finally{
-      try{if(tmpId&&identity(dirInfo,await checkDir(root,shared,false))){const s=await stat(tmp);if(s&&identity(tmpId,s))await fs.unlink(tmp);}}catch{}
+  async function loadKnowledge(includeSkills=true){
+    await ensureRoot();await ensureDir(root,shared);
+    let current=await loadFlat(shared,pointer,knowledgePayload,true,includeSkills);
+    if(!current){
+      const legacy=await stat(pointer)?await loadLegacyKnowledge():{revision:0,rules:BASE_RULES,skills:[]};
+      // Legacy directories are retained for verified archival; new saves are flat.
+      await materializeFlat(shared,legacy,null,true);
+      current=await commitFlat(shared,pointer,null,legacy,knowledgePayload,true);
     }
-    return {revision,rules:payload.rules,skills:payload.skills};
+    return includeSkills?current:{revision:current.revision,rules:current.rules,skills:[]};
+  }
+  async function saveKnowledge(input){
+    const requested=knowledgePayload(input),old=await loadKnowledge();
+    if(requested.revision!==old.revision)throw fail(409,'Правила изменились; обновите редактор');
+    if(old.revision>=1000)throw fail(409,'Лимит сохранённых редакций правил');
+    return commitFlat(shared,pointer,old,{...requested,revision:old.revision+1},knowledgePayload,true);
+  }
+  // A saved legacy skill collection is retained as an import source only.
+  // Global rules have their own write path so editing them never removes that collection.
+  async function saveGlobalRules(input){
+    if(!own(input))throw fail(400,'Некорректные правила');
+    const old=await loadKnowledge();
+    const saved=await saveKnowledge({revision:input.revision,rules:input.rules,skills:old.skills});
+    return {revision:saved.revision,rules:saved.rules};
+  }
+  function scopedSkillPayload(input){
+    if(!own(input))throw fail(400,'Некорректный формат навыков проекта');
+    const {revision,skills}=knowledgePayload({revision:input.revision,rules:'',skills:input.skills});
+    return {revision,skills};
+  }
+  function projectSkillPaths(project,legacy=false){
+    // Dot-prefixed folder is reserved for Studio; normal project file traversal
+    // already excludes it, while it remains physically inside the workspace.
+    const base=legacy?path.join(project.dir,'project-skills'):project.layout==='split-v2'?path.join(project.base,'Data','Skills'):path.join(project.files,'.studio-skills');
+    return {base,versions:path.join(base,'versions'),pointer:path.join(base,'current.json'),marker:path.join(base,'format.json')};
+  }
+  async function verifySkillMarker(project,loc){
+    let state;try{state=JSON.parse((await readFile(root,loc.marker,4096)).text)}catch{throw fail(409,'Папка .studio-skills не принадлежит этому проекту')}
+    if(state?.format!=='local-ai-studio-project-skills-v1'||state.projectId!==project.id)throw fail(409,'Папка .studio-skills принадлежит другому проекту');
+  }
+  async function ensurePhysicalSkillFolder(project){
+    const loc=projectSkillPaths(project);
+    await ensureDir(root,loc.base);
+    if(!await stat(loc.marker)){
+      // Never claim an existing nonempty user directory or overwrite its files.
+      if((await fs.readdir(loc.base)).length)throw fail(409,'Папка .studio-skills уже содержит сторонние файлы');
+      await writeNew(root,loc.marker,Buffer.from(JSON.stringify({format:'local-ai-studio-project-skills-v1',projectId:project.id}),'utf8'));
+    }
+    await verifySkillMarker(project,loc);return loc;
+  }
+  async function readProjectSkillAt(loc){
+    if(!await stat(loc.base))return {revision:0,skills:[]};
+    await checkDir(root,loc.base);
+    if(!await stat(loc.pointer))return {revision:0,skills:[]};
+    const flat=await loadFlat(loc.base,loc.pointer,scopedSkillPayload);if(flat)return flat;
+    let state;try{state=JSON.parse((await readFile(root,loc.pointer,16384)).text)}catch{throw fail(503,'Не удалось прочитать навыки проекта')}
+    if(!own(state)||!Number.isSafeInteger(state.revision)||state.revision<1||!ID.test(String(state.version))||!Array.isArray(state.skills)||state.skills.length>10)throw fail(503,'Библиотека навыков проекта повреждена');
+    const dir=path.join(loc.versions,state.version,'skills');await checkDir(root,dir);
+    const names=state.skills.map(skillName),paths=names.map(n=>path.join(dir,n));
+    await checkNative([...chainFor(root,dir),...paths]);
+    const skills=[];for(const name of names)skills.push({name,content:(await readFile(root,path.join(dir,name),64*1024,false)).text});
+    return scopedSkillPayload({revision:state.revision,skills});
+  }
+  async function loadProjectSkills(project,{ensure=false}={}){
+    const loc=projectSkillPaths(project);
+    if(ensure)await ensurePhysicalSkillFolder(project);
+    const owned=await stat(loc.marker);
+    if(owned){
+      await verifySkillMarker(project,loc);
+      if(await stat(loc.pointer)){
+        const flat=await loadFlat(loc.base,loc.pointer,scopedSkillPayload,false,ensure);if(flat)return flat;
+        const legacy=await readProjectSkillAt(loc);
+        if(ensure){await materializeFlat(loc.base,legacy,null,false);return commitFlat(loc.base,loc.pointer,null,legacy,scopedSkillPayload)}
+        return legacy;
+      }
+    }
+    const legacy=await readProjectSkillAt(projectSkillPaths(project,true));
+    if(ensure){await materializeFlat(loc.base,legacy,null,false);return commitFlat(loc.base,loc.pointer,null,legacy,scopedSkillPayload)}
+    return legacy;
+  }
+  async function saveProjectSkills(project,input){
+    const value=scopedSkillPayload(input),old=await loadProjectSkills(project,{ensure:true});
+    if(value.revision!==old.revision)throw fail(409,'Навыки проекта изменились; загрузите актуальную версию');
+    if(old.revision>=1000)throw fail(409,'Лимит сохранённых редакций навыков проекта');
+    const loc=projectSkillPaths(project);
+    return commitFlat(loc.base,loc.pointer,old,{revision:old.revision+1,skills:value.skills},scopedSkillPayload);
   }
   async function ensureWorkspaces(){
     await ensureRoot();
     if(!await stat(workspaces))await ensureDir(root,workspaces);
     else await checkDir(root,workspaces);
   }
-  function projectFolder(m,dir){
+  function projectBase(m,dir){
     if(m.workspace===undefined)return path.join(dir,'files');
-    const folder=workspaceName(m.workspace);
-    const files=path.join(workspaces,folder);
-    if(!within(workspaces,files))throw fail(403,'Папка находится вне области проектов');
-    return files;
+    const folder=workspaceName(m.workspace),base=path.join(workspaces,folder);
+    if(!within(workspaces,base))throw fail(403,'Папка находится вне области проектов');
+    return base;
+  }
+  function projectFolder(m,dir){const base=projectBase(m,dir);return m.layout==='split-v2'?path.join(base,'Project'):base}
+  async function getProjectDataLocation(id){
+    return locked(async()=>{const p=await getProject(id,{allowArchived:true});
+      const base=p.layout==='split-v2'?path.join(p.base,'Data'):path.join(p.base,'.studio-data');
+      await ensureDir(root,base);return base;});
   }
   function sectionName(value){
     if(typeof value!=='string')throw fail(400,'Раздел должен быть текстом');
     return value.trim()?displayName(value):'';
+  }
+  const hostOrigin={id:'host',name:'Сервер Studio',kind:'desktop'};
+  function projectOrigin(value){
+    if(!own(value)||!ID.test(String(value.id||''))||typeof value.name!=='string'||!['desktop','laptop','phone','tablet','other'].includes(value.kind))return {...hostOrigin};
+    const name=value.name.replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,80);
+    return name?{id:value.id,name,kind:value.kind}:{...hostOrigin};
   }
   function projectState(m){
     const revision=m.revision??0,pinned=m.pinned??false,section=m.section??'',archived=m.archived??false;
     if(!Number.isSafeInteger(revision)||revision<0||typeof pinned!=='boolean'||typeof archived!=='boolean')
       throw fail(409,'Метаданные проекта повреждены');
     const deletedAt=archived&&typeof m.deletedAt==='string'&&Number.isFinite(Date.parse(m.deletedAt))?new Date(m.deletedAt).toISOString():undefined;
-    return {revision,pinned,section:sectionName(section),archived,...(deletedAt?{deletedAt}:{})};
+    return {revision,pinned,section:sectionName(section),archived,layout:m.layout==='split-v2'?'split-v2':'legacy',origin:projectOrigin(m.origin),...(deletedAt?{deletedAt}:{})};
   }
   function exposeProject(p){
-    return {id:p.id,name:p.name,updated:p.updated,location:p.files,linked:p.linked,
-      revision:p.revision??0,pinned:p.pinned??false,section:p.section??'',archived:p.archived??false,
+    return {id:p.id,name:p.name,updated:p.updated,location:p.files,workspaceLocation:p.base||p.files,layout:p.layout||'legacy',linked:p.linked,
+      revision:p.revision??0,pinned:p.pinned??false,section:p.section??'',archived:p.archived??false,origin:projectOrigin(p.origin),
       ...(p.deletedAt?{deletedAt:p.deletedAt}:{})};
   }
   async function getProject(id,{allowArchived=false}={}){
     id=requireID(id);await ensureRoot();
-    const dir=path.join(projectRoot,id),metadataFile=path.join(dir,'project.json');
+    const dir=path.join(registry,id),metadataFile=path.join(dir,'project.json');
     if(!await stat(dir))throw fail(404,'Проект не найден');
     await checkDir(root,dir,false);
     await checkNative([...chainFor(root,dir),metadataFile]);
@@ -383,26 +559,26 @@ export function createProjectWorkspace({root,json,body}){
     const state=projectState(m);
     if(state.archived&&!allowArchived)throw fail(409,'Проект в корзине. Восстановите его для работы с файлами');
     const files=projectFolder(m,dir),info=await checkDir(root,files);
-    return {id,name:displayName(m.name),updated:new Date(Math.max(info.mtimeMs,Date.parse(m.updated)||0)).toISOString(),dir,files,linked:m.workspace!==undefined,workspace:m.workspace,...state,m,snapshot};
+    return {id,name:displayName(m.name),updated:new Date(Math.max(info.mtimeMs,Date.parse(m.updated)||0)).toISOString(),dir,base:projectBase(m,dir),files,linked:m.workspace!==undefined,workspace:m.workspace,...state,m,snapshot};
   }
   async function getProjectLocation(id){const p=await getProject(id);return p.files;}
   async function listProjects(mode='active'){
     await ensureRoot();
-    const all=await fs.readdir(projectRoot,{withFileTypes:true});
+    const all=await fs.readdir(registry,{withFileTypes:true});
     const ids=all.filter(x=>x.isDirectory()&&!x.isSymbolicLink()&&ID.test(x.name)).map(x=>x.name);
     if(ids.length>MAX_PROJECTS)throw fail(409,'Достигнут лимит проектов');
-    const rootPaths=chainFor(root,projectRoot),valid=await nativeValid([...rootPaths,...ids.flatMap(x=>[path.join(projectRoot,x),path.join(projectRoot,x,'project.json')])]);
+    const rootPaths=chainFor(root,registry),valid=await nativeValid([...rootPaths,...ids.flatMap(x=>[path.join(registry,x),path.join(registry,x,'project.json')])]);
     if(rootPaths.some(p=>!valid.has(p)))throw fail(403,'Каталог проекта недоступен');
     const candidates=[];
     for(const id of ids){
-      if(![path.join(projectRoot,id),path.join(projectRoot,id,'project.json')].every(p=>valid.has(p)))continue;
+      if(![path.join(registry,id),path.join(registry,id,'project.json')].every(p=>valid.has(p)))continue;
       try{
-        const dir=path.join(projectRoot,id),m=JSON.parse((await readFile(root,path.join(dir,'project.json'),4096,false)).text);
+        const dir=path.join(registry,id),m=JSON.parse((await readFile(root,path.join(dir,'project.json'),4096,false)).text);
         if(!own(m)||m.id!==id||typeof m.name!=='string')continue;
         const files=projectFolder(m,dir),info=await checkDir(root,files,false);
         const state=projectState(m);
         if(mode==='active'&&state.archived||mode==='trash'&&!state.archived)continue;
-        candidates.push({id,name:displayName(m.name),updated:new Date(Math.max(info.mtimeMs,Date.parse(m.updated)||0)).toISOString(),files,linked:m.workspace!==undefined,workspace:m.workspace,...state});
+        candidates.push({id,name:displayName(m.name),updated:new Date(Math.max(info.mtimeMs,Date.parse(m.updated)||0)).toISOString(),base:projectBase(m,dir),files,linked:m.workspace!==undefined,workspace:m.workspace,...state});
       }catch{}
     }
     const checks=[...new Set(candidates.flatMap(p=>chainFor(root,p.files)))],allowed=await nativeValid(checks);
@@ -422,23 +598,26 @@ export function createProjectWorkspace({root,json,body}){
     }
     const valid=await nativeValid(candidates.map(x=>x.full)),projects=(await listProjects('all')).projects;
     return {root:workspaces,folders:candidates.filter(x=>valid.has(x.full)).sort((a,b)=>a.folder.localeCompare(b.folder)).map(x=>{
-      const p=projects.find(y=>same(y.location,x.full));
+      const p=projects.find(y=>same(y.workspaceLocation||y.location,x.full));
       return {folder:x.folder,linked:!!p,...(p?{projectId:p.id,archived:p.archived}:{})};
     })};
   }
   async function checkProjectCapacity(){
-    const entries=await fs.readdir(projectRoot,{withFileTypes:true});
+    const entries=await fs.readdir(registry,{withFileTypes:true});
     if(entries.filter(x=>x.isDirectory()&&!x.isSymbolicLink()&&ID.test(x.name)).length>=MAX_PROJECTS)throw fail(409,'Лимит 64 проекта, включая корзину');
   }
-  async function registerProject(name,folder){
-    // The local-only managed workspace was validated before this call.
+  async function registerProject(name,folder,origin,split=false){
     await checkProjectCapacity();
-    const id=crypto.randomUUID(),dir=path.join(projectRoot,id),updated=new Date().toISOString();
+    const id=crypto.randomUUID(),dir=path.join(registry,id),updated=new Date().toISOString(),base=path.join(workspaces,folder),layout=split?'split-v2':'legacy',files=split?path.join(base,'Project'):base;
+    if(split){
+      await ensureDir(root,files);await ensureDir(root,path.join(base,'Data','Chats'));
+      await ensurePhysicalSkillFolder({id,files,base,layout});
+    }else if(!await stat(path.join(files,'.studio-skills')))await ensurePhysicalSkillFolder({id,files,base,layout});
     await ensureDir(root,dir);
-    await writeNew(root,path.join(dir,'project.json'),Buffer.from(JSON.stringify({id,name,updated,workspace:folder,revision:0,pinned:false,section:'',archived:false}),'utf8'));
-    return exposeProject({id,name,updated,files:path.join(workspaces,folder),linked:true});
+    await writeNew(root,path.join(dir,'project.json'),Buffer.from(JSON.stringify({id,name,updated,workspace:folder,layout,revision:0,pinned:false,section:'',archived:false,origin:projectOrigin(origin)}),'utf8'));
+    return exposeProject({id,name,updated,files,base,layout,linked:true,origin:projectOrigin(origin)});
   }
-  async function createProject(value){
+  async function createProject(value,origin){
     const name=displayName(value?.name),folder=workspaceName(name);
     await ensureWorkspaces();
     await checkProjectCapacity();
@@ -448,7 +627,7 @@ export function createProjectWorkspace({root,json,body}){
     await checkDir(root,workspaces);
     try{await fs.mkdir(files,{mode:0o700});}catch(e){if(e.code==='EEXIST')throw fail(409,'Папка с таким именем уже существует');throw e;}
     await checkDir(root,files);
-    return registerProject(name,folder);
+    return registerProject(name,folder,origin,true);
   }
   async function linkProject(value){
     if(!own(value))throw fail(400,'Выберите существующую папку');
@@ -473,7 +652,7 @@ export function createProjectWorkspace({root,json,body}){
     const section=action==='update'&&Object.hasOwn(value,'section')?sectionName(value.section):p.section;
     if(action==='update'&&name===p.name&&pinned===p.pinned&&section===p.section)return exposeProject(p);
     const archived=action==='remove',updated=new Date().toISOString();
-    const next={...p.m,id:p.id,name,updated,revision:p.revision+1,pinned,section,archived};
+    const next={...p.m,id:p.id,name,updated,revision:p.revision+1,pinned,section,archived,...(action==='layout'?{layout:'split-v2'}:{})};
     if(archived)next.deletedAt=updated;else delete next.deletedAt;
     const bytes=Buffer.from(JSON.stringify(next),'utf8');if(bytes.length>4096)throw fail(413,'Метаданные проекта слишком велики');
     const metadataFile=path.join(p.dir,'project.json'),dirInfo=await checkDir(root,p.dir);
@@ -494,10 +673,59 @@ export function createProjectWorkspace({root,json,body}){
       await fs.rename(tmp,metadataFile);
       const result=await readFile(root,metadataFile,4096);
       if(result.sha256!==crypto.createHash('sha256').update(bytes).digest('hex'))throw fail(409,'Не удалось подтвердить сохранение метаданных');
-      return exposeProject({...p,...projectState(next),deletedAt:next.deletedAt,name,updated});
+      return exposeProject({...p,...projectState(next),files:projectFolder(next,p.dir),base:projectBase(next,p.dir),deletedAt:next.deletedAt,name,updated});
     }finally{
       if(h)await h.close().catch(()=>{});
       try{if(tmpId&&identity(dirInfo,await checkDir(root,p.dir,false))){const st=await stat(tmp);if(st&&identity(tmpId,st))await fs.unlink(tmp);}}catch{}
+    }
+  }
+  async function migrateProjectLayout(id){
+    const p=await getProject(id);if(p.layout==='split-v2')return exposeProject(p);
+    const base=p.base,files=path.join(base,'Project'),dataDir=path.join(base,'Data'),skills=path.join(dataDir,'Skills'),chats=path.join(dataDir,'Chats');
+    await checkDir(root,base);
+    if(await stat(files)||await stat(dataDir))throw fail(409,'В проекте уже есть папка Project или Data. Существующие файлы не изменены.');
+    const entries=await fs.readdir(base,{withFileTypes:true}),moves=[],created=[];
+    for(const e of entries){
+      const file=path.join(base,e.name),info=await stat(file);
+      if(!info||info.isSymbolicLink()||!same(file,await fs.realpath(file))||(!info.isFile()&&!info.isDirectory()))throw fail(403,'Ссылки и специальные файлы не переносятся');
+      await checkNative([...chainFor(root,base),file]);
+      if(e.name==='.studio-skills')await verifySkillMarker(p,projectSkillPaths(p));
+    }
+    const mkdir=async d=>{await checkDir(root,path.dirname(d));await fs.mkdir(d,{mode:0o700});created.push(d)};
+    async function move(from,to){
+      if(!within(base,from)||!within(base,to)||await stat(to))throw fail(409,'Конфликт путей при переносе проекта');
+      await checkDir(root,path.dirname(from));await checkDir(root,path.dirname(to));const old=await stat(from);
+      if(!old||old.isSymbolicLink()||!same(from,await fs.realpath(from)))throw fail(409,'Файл проекта изменился');
+      await fs.rename(from,to);moves.push({from,to,old});
+      if(!identity(old,await fs.lstat(to)))throw fail(409,'Не удалось подтвердить перенос файла проекта');
+    }
+    try{
+      await mkdir(files);await mkdir(dataDir);
+      for(const e of entries){
+        const from=path.join(base,e.name);
+        let target=e.name==='.studio-skills'?skills:e.name==='.studio-chats'?path.join(dataDir,'LegacyChats'):e.name==='.studio-data'?path.join(dataDir,'LegacyData'):path.join(files,e.name);
+        // Old chat uploads were placed in Attachments/. Separate them only
+        // when every entry has the Studio-generated name and is a regular file.
+        if(e.name==='Attachments'&&e.isDirectory()){
+          const entries=await fs.readdir(from,{withFileTypes:true});
+          if(entries.length&&entries.every(x=>x.isFile()&&!x.isSymbolicLink()&&/^AI-[a-z0-9]+-[a-f0-9]{8}-.+\.[a-z0-9]+$/i.test(x.name)))target=path.join(dataDir,'LegacyAttachments');
+        }
+        await move(from,target);
+      }
+      const oldData=path.join(dataDir,'LegacyData'),oldChats=path.join(oldData,'Chats');
+      if(await stat(oldChats))await move(oldChats,chats);else await mkdir(chats);
+      if(!await stat(skills))await ensurePhysicalSkillFolder({id:p.id,base,files,layout:'split-v2'});
+      const changed=await changeProject({project:id,expectedRevision:p.revision},'layout');
+      try{if(await stat(oldData)&&!(await fs.readdir(oldData)).length){await checkDir(root,oldData);await fs.rmdir(oldData)}}catch{}
+      return changed;
+    }catch(error){
+      // A metadata commit may already have succeeded even if response verification failed.
+      let committed=false;try{committed=(await getProject(id,{allowArchived:true})).layout==='split-v2'}catch{}
+      if(!committed){
+        for(const item of moves.reverse()){try{if(!await stat(item.from)&&identity(item.old,await fs.lstat(item.to))){await checkDir(root,path.dirname(item.to));await checkDir(root,path.dirname(item.from));await fs.rename(item.to,item.from)}}catch{}}
+        for(const d of created.reverse()){try{await checkDir(root,d);if((await fs.readdir(d)).length===0)await fs.rmdir(d)}catch{}}
+      }
+      throw error;
     }
   }
   async function listProjectFiles(id){
@@ -520,17 +748,28 @@ export function createProjectWorkspace({root,json,body}){
     const r=await readFile(root,file);
     return {path:rel,content:r.text,sha256:r.sha256,size:r.size,modified:r.modified};
   }
+  async function attachmentFile(p,rel){
+    const parts=relativeName(rel),file=path.join(p.files,...parts);
+    if(!within(p.files,file))throw fail(403,'Путь вне проекта');
+    if(p.layout==='split-v2'&&parts.length===2&&parts[0]==='Attachments'&&/^AI-[a-z0-9]+-[a-f0-9]{8}-/i.test(parts[1])&&!await stat(file)){
+      const legacy=path.join(p.base,'Data','LegacyAttachments',parts[1]);
+      if(await stat(legacy))return legacy;
+    }
+    return file;
+  }
+  async function readStoredAttachment(ref){
+    if(ref.path!=='Attachments/'+ref.name)throw fail(400,'Недопустимый путь вложения');
+    const p=await getProject(ref.projectId,{allowArchived:true}),file=await attachmentFile(p,ref.path);
+    const r=await readBytes(root,file,fileLimit(ref.path));
+    if(r.raw.length!==ref.size)throw fail(409,'Вложение проекта изменилось');
+    if(isBinary(ref.path))validateBinary(r.raw,ref.path);else decode(r.raw);return r.raw;
+  }
   async function readMediaAttachment(ref){
-    if(ref.path!=='Attachments/'+ref.name)throw fail(400,'Недопустимый путь медиавложения');
-    const parts=relativeName(ref.path),p=await getProject(ref.projectId),file=path.join(p.files,...parts);
-    if(!within(p.files,file)||!isBinary(ref.path))throw fail(403,'Недопустимое медиавложение проекта');
-    const r=await readBytes(root,file,MAX_BINARY);
-    if(r.raw.length!==ref.size)throw fail(409,'Вложение проекта изменилось. Прикрепите его заново.');
-    validateBinary(r.raw,ref.path);return r.raw;
+    if(!isBinary(ref.path))throw fail(403,'Недопустимое медиавложение проекта');
+    return readStoredAttachment(ref);
   }
   async function downloadProject(id,rel,res){
-    const parts=relativeName(rel),p=await getProject(id),file=path.join(p.files,...parts);
-    if(!within(p.files,file))throw fail(403,'Путь вне проекта');
+    const p=await getProject(id),file=await attachmentFile(p,rel),parts=relativeName(rel);
     const r=isBinary(rel)?await readBytes(root,file,MAX_BINARY):await readFile(root,file);
     if(isBinary(rel))validateBinary(r.raw,rel);
     const name=parts.at(-1),encoded=encodeURIComponent(name).replace(/['()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase());
@@ -604,10 +843,10 @@ export function createProjectWorkspace({root,json,body}){
     }
   }
   async function context({projectId,prompt,selectedFiles}={}){
-    const knowledge=await locked(loadKnowledge),terms=tokens(prompt);
-    const rulesLimit=knowledge.skills.length?Math.min(GUIDANCE_BUDGET-400,knowledge.rules.length):GUIDANCE_BUDGET;
+    const {knowledge,project,projectSkills}=await locked(async()=>{const knowledge=await loadKnowledge(false),project=projectId?await getProject(projectId):null;return {knowledge,project,projectSkills:project?(await loadProjectSkills(project)).skills:[]}}),terms=tokens(prompt);
+    const rulesLimit=projectSkills.length?Math.min(GUIDANCE_BUDGET-400,knowledge.rules.length):GUIDANCE_BUDGET;
     let guidance=knowledge.rules.slice(0,rulesLimit);
-    const skills=knowledge.skills.slice().sort((a,b)=>score(terms,b.name+' '+b.content)-score(terms,a.name+' '+a.content));
+    const skills=projectSkills.slice().sort((a,b)=>score(terms,b.name+' '+b.content)-score(terms,a.name+' '+a.content));
     for(const s of skills){
       const remain=GUIDANCE_BUDGET-guidance.length;
       if(remain<80)break;
@@ -616,12 +855,12 @@ export function createProjectWorkspace({root,json,body}){
     }
     if(!projectId){
       if(selectedFiles?.length)throw fail(400,'Сначала выберите проект');
-      return {guidance,projectContext:'',files:[],omitted:0,truncated:knowledge.rules.length>rulesLimit||knowledge.skills.some(s=>!guidance.includes(s.content))};
+      return {guidance,projectContext:'',files:[],omitted:0,truncated:knowledge.rules.length>rulesLimit||projectSkills.some(s=>!guidance.includes(s.content))};
     }
     if(selectedFiles!==undefined&&(!Array.isArray(selectedFiles)||selectedFiles.length>20))throw fail(400,'До 20 выбранных файлов');
     const explicit=new Set((selectedFiles??[]).map(x=>{relativeName(x);return x;}));
     if(explicit.size>6)throw fail(400,'Для одного запроса выберите до шести текстовых файлов; остальные можно анализировать отдельным сообщением');
-    const project=await getProject(projectId),w=await walk(root,project.files,true);
+    const w=await walk(root,project.files,true);
     const files=w.found.filter(x=>!isBinary(x.path));
     for(const name of explicit)if(isBinary(name))throw fail(415,'Бинарные файлы доступны для переноса, не для текстового контекста');
     for(const name of explicit)if(!files.some(f=>f.path===name))throw fail(404,'Один из выбранных файлов недоступен');
@@ -644,9 +883,9 @@ export function createProjectWorkspace({root,json,body}){
     for(const name of explicit)if(!used.some(f=>f.path===name))throw fail(422,'Выбранный файл не вошёл в доступный текстовый контекст: '+name+'. Выберите меньше файлов или сократите общие правила.');
     const omitted=w.found.length-used.length;
     if(omitted>0&&projectContext.length+guidance.length+75<MAX_CONTEXT)projectContext+='\nНе вошло файлов: '+omitted+'. Для точного ответа выберите нужные файлы.';
-    return {guidance,projectContext,files:used,omitted,truncated:omitted>0||used.some(f=>f.truncated)||knowledge.rules.length>rulesLimit||knowledge.skills.some(s=>!guidance.includes(s.content))};
+    return {guidance,projectContext,files:used,omitted,truncated:omitted>0||used.some(f=>f.truncated)||knowledge.rules.length>rulesLimit||projectSkills.some(s=>!guidance.includes(s.content))};
   }
-  async function handle(req,res,url){
+  async function handle(req,res,url,origin=null){
     if(++active>5){active--;throw fail(429,'Слишком много операций с проектами');}
     try{
       const p=url.pathname,m=req.method;
@@ -655,7 +894,7 @@ export function createProjectWorkspace({root,json,body}){
       if(p==='/v1/projects/update'&&m==='POST')return json(res,200,await locked(async()=>changeProject(await body(req,8192),'update')));
       if(p==='/v1/projects/remove'&&m==='POST')return json(res,200,await locked(async()=>changeProject(await body(req,8192),'remove')));
       if(p==='/v1/projects/restore'&&m==='POST')return json(res,200,await locked(async()=>changeProject(await body(req,8192),'restore')));
-      if(p==='/v1/projects/create'&&m==='POST')return json(res,201,await locked(async()=>createProject(await body(req,8192))));
+      if(p==='/v1/projects/create'&&m==='POST')return json(res,201,await locked(async()=>createProject(await body(req,8192),origin)));
       if(p==='/v1/projects/folders'&&m==='GET')return json(res,200,await listFolders());
       if(p==='/v1/projects/link'&&m==='POST')return json(res,201,await locked(async()=>linkProject(await body(req,8192))));
       if(p==='/v1/projects/folder'&&m==='POST')return json(res,201,await locked(async()=>createFolder(await body(req,8192))));
@@ -668,11 +907,16 @@ export function createProjectWorkspace({root,json,body}){
         const b=await readUpload(req,rel);
         return json(res,201,await locked(()=>upload(id,rel,b)));
       }
+      if(p==='/v1/projects/layout/migrate'&&m==='POST')return json(res,200,await locked(async()=>migrateProjectLayout((await body(req,8192)).project)));
+      if(p==='/v1/projects/skills'&&m==='GET')return json(res,200,await locked(async()=>loadProjectSkills(await getProject(param(url,'project')),{ensure:true})));
+      if(p==='/v1/projects/skills'&&m==='PUT')return json(res,200,await locked(async()=>saveProjectSkills(await getProject(param(url,'project')),await body(req,512*1024))));
+      if(p==='/v1/knowledge/rules'&&m==='GET')return json(res,200,await locked(async()=>{const {revision,rules}=await loadKnowledge(false);return {revision,rules}}));
+      if(p==='/v1/knowledge/rules'&&m==='PUT')return json(res,200,await locked(async()=>saveGlobalRules(await body(req,128*1024))));
       if(p==='/v1/knowledge'&&m==='GET')return json(res,200,await locked(loadKnowledge));
       if(p==='/v1/knowledge'&&m==='PUT')return json(res,200,await locked(async()=>saveKnowledge(await body(req,512*1024))));
       throw fail(404,'Маршрут проекта не найден');
     }finally{active--;}
   }
-  return {handle,context,listProjectFiles,readProject,readMediaAttachment,getProjectLocation};
+  return {handle,context,listProjectFiles,readProject,readMediaAttachment,readStoredAttachment,getProjectLocation,getProjectDataLocation,init:()=>locked(async()=>{await ensureWorkspaces();await loadKnowledge(false)})};
 }
 

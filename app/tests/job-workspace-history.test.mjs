@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {workspaceRequest,createWorkspaceJobArchive} from '../job-workspace-history.mjs';
+import {workspaceRequest,createWorkspaceJobArchive,chatMediaReceipts} from '../job-workspace-history.mjs';
 
 test('workspace job archive encrypts results and bounded request; chat results never saved',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-workspace-history-test-'));
@@ -43,5 +43,34 @@ test('workspace archive filters older receipts and tools before applying page bo
   const scoped=await restarted.list({kind:'image'});assert.deepEqual(scoped.map(j=>j.id),[firstId]);
   const page=await restarted.list({kind:'speech',limit:20});assert.equal(page.length,20);
   const next=await restarted.list({kind:'speech',limit:20,before:{created:page.at(-1).created,id:page.at(-1).id}});assert.equal(next.length,20);assert.ok(next.every(j=>!page.some(x=>x.id===j.id)));
+ }finally{const actual=await fs.realpath(root);if(path.dirname(actual)===await fs.realpath(os.tmpdir())&&path.basename(actual).startsWith('studio-workspace-history-test-'))await fs.rm(actual,{recursive:true,force:true})}
+});
+
+test('chat media history saves sanitized tool receipts only, never chat transcripts or source data',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-workspace-history-test-'));
+ try{
+  const id=crypto.randomUUID(),file=crypto.randomUUID()+'.png',audio=crypto.randomUUID()+'.wav',transcript=crypto.randomUUID()+'.txt';
+  const job={id,kind:'workflow',state:'done',created:1,started:2,finished:3,request:{historyScope:'chat',clientRequestId:crypto.randomUUID(),prompt:'SECRET CHAT INPUT'},result:{text:'SECRET CHAT RESULT',steps:[
+   {id:'step-1',task:'image',state:'done',selection:{model:'test-model',label:'Image'},result:{file,width:384,height:384,sourceName:'SECRET SOURCE',prompt:'SECRET IMAGE PROMPT'}},
+   {id:'step-2',task:'speech',state:'done',selection:{model:'silero-ru'},result:{file:audio,text:'SECRET SPOKEN TEXT'}},
+   {id:'step-3',task:'ocr',state:'done',result:{text:'SECRET OCR TEXT'}},
+   {id:'step-4',task:'transcription',state:'done',result:{file:transcript,text:'SECRET TRANSCRIPTION'}},
+   {id:'step-5',task:'image',state:'done',result:{file:'../secret.png'}},
+   {id:'step-6',task:'video',state:'failed',result:{file:crypto.randomUUID()+'.mp4'}},
+   {id:'step-7',task:'image',state:'done',result:{file}},
+   {id:'step-8',task:'speech',state:'done',result:{file:crypto.randomUUID()+'.wav',safetyFiltered:true}}
+  ]}};
+  const receipts=chatMediaReceipts(job);assert.equal(receipts.length,4);
+  assert.deepEqual(chatMediaReceipts(job).map(x=>x.id),receipts.map(x=>x.id));
+  assert.equal(receipts[0].result.file,file);assert.deepEqual(receipts[0].result,{file,width:384,height:384});
+  assert.deepEqual(receipts[1].result,{file:audio});
+  assert.equal(receipts[2].result.file,undefined);assert.equal(receipts[3].result.file,undefined);
+  assert.ok(!JSON.stringify(receipts).includes('SECRET'));assert.ok(receipts.every(r=>r.id!==id&&r.request.mediaReceipt===true&&!r.request.clientRequestId));
+  const archive=createWorkspaceJobArchive(root);await archive.add(job);for(const r of receipts){await archive.add(r);await archive.add(r);}
+  const restarted=createWorkspaceJobArchive(root);
+  assert.equal(await restarted.get(id),null);assert.equal((await restarted.list({scope:'home'})).length,4);
+  for(const kind of ['image','speech','ocr','transcription']){const rows=await restarted.list({scope:kind});assert.equal(rows.length,1);const restored=await restarted.get(rows[0].id);assert.ok(!JSON.stringify(restored).includes('SECRET'));assert.equal(restored.request.mediaReceipt,true);}
+  assert.equal((await restarted.list({requestId:job.request.clientRequestId})).length,0);
+  assert.equal(await restarted.remove([receipts[0].id]),1);assert.equal((await restarted.list({scope:'image'})).length,0);
  }finally{const actual=await fs.realpath(root);if(path.dirname(actual)===await fs.realpath(os.tmpdir())&&path.basename(actual).startsWith('studio-workspace-history-test-'))await fs.rm(actual,{recursive:true,force:true})}
 });

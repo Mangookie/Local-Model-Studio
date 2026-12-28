@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference='Stop'
-$root=$PSScriptRoot
+$root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
 $log=Join-Path $root 'logs\media-repair.log'
-$python=Join-Path $root 'tools\ComfyUI_windows_portable\python_embeded\python.exe'
+$python=Join-Path $root 'local-ai\tools\ComfyUI_windows_portable\python_embeded\python.exe'
 $env:OPENBLAS_NUM_THREADS='2'
 $env:OMP_NUM_THREADS='4'
 function Save($text){Add-Content -LiteralPath $log "$(Get-Date -Format s) $text"}
@@ -27,7 +27,7 @@ try {
         & $python -u -c 'import scipy.stats; import torch; print(torch.__version__, torch.cuda.is_available())'
         if($LASTEXITCODE -ne 0){throw 'SciPy import still fails after reinstall'}
     }
-    & (Join-Path $root 'Start-LocalAI.ps1') -StartMedia
+    & (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1') -StartMedia
     $ready=$false
     for($i=0;$i -lt 24;$i++){
         try { $null=Invoke-RestMethod 'http://127.0.0.1:8188/system_stats' -TimeoutSec 5; $ready=$true;break } catch { Start-Sleep -Seconds 5 }

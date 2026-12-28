@@ -40,7 +40,7 @@ async function fixture(t){
  return {base,url,owner,control,api,children};
 }
 test('real HTTP authorization and revocation without changing host network', {timeout:30000},async t=>{
- const {base,api,control}=await fixture(t);
+ const {base,url,owner,api,control}=await fixture(t);
  await api('/devices',{key:null,status:401});
  await api('/devices',{method:'POST',input:{name:'Device',kind:'phone'},headers:{Origin:'https://example.invalid','Sec-Fetch-Site':'cross-site'},status:403});
  await api('/devices',{method:'POST',input:{name:'Device',kind:'phone'},headers:{'X-Forwarded-Proto':'https'},status:403});
@@ -53,9 +53,26 @@ test('real HTTP authorization and revocation without changing host network', {ti
  await api('/devices/'+id,{key,method:'DELETE',status:403});
  await api('/devices/'+id,{method:'PATCH',input:{name:'Renamed',kind:'tablet'}});
  assert.equal((await api('/devices',{key})).device.name,'Renamed');
+ const project=await api('/projects/create',{key,method:'POST',input:{name:'Shared tablet fixture',origin:{id:'host',name:'Fake'}},status:201});
+ assert.deepEqual(project.origin,{id,name:'Renamed',kind:'tablet'});
+ const listed=await api('/projects');assert.deepEqual(listed.projects.find(x=>x.id===project.id).origin,project.origin);
+ const host=await api('/projects/create',{method:'POST',input:{name:'Shared host fixture'},status:201});
+ assert.equal(host.origin.id,'host');
+ assert.ok((await api('/projects',{key})).projects.some(x=>x.id===host.id));
+ await api('/projects/files?project='+project.id,{key:null,status:401});
+ const note=await fetch(url+'/v1/projects/upload?project='+project.id+'&path=shared.txt',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/octet-stream'},body:'from tablet'});
+ assert.equal(note.status,201);
+ const fromTablet=await api('/projects/read?project='+project.id+'&path=shared.txt');
+ assert.equal(fromTablet.content,'from tablet');
+ await api('/projects/write',{method:'POST',input:{project:project.id,path:'shared.txt',text:'from host',expectedSha256:fromTablet.sha256}});
+ assert.equal((await api('/projects/read?project='+project.id+'&path=shared.txt',{key})).content,'from host');
+ const hostFile=await fetch(url+'/v1/projects/upload?project='+host.id+'&path=shared.txt',{method:'POST',headers:{Authorization:'Bearer '+owner,'Content-Type':'application/octet-stream'},body:'server file'});
+ assert.equal(hostFile.status,201);
+ assert.equal((await api('/projects/read?project='+host.id+'&path=shared.txt',{key})).content,'server file');
+
  assert.equal((await fs.readFile(path.join(base,'data','devices.json'),'utf8')).includes(key),false);
  await api('/devices/'+id,{method:'DELETE'});
- await api('/chat-history',{key,status:401});
+ await api('/chat-history',{key,status:401});await api('/projects',{key,status:401});
 });
 const chrome=process.env.STUDIO_TEST_CHROME||(process.platform==='win32'?'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe':null);
 test('device management through Studio browser UI, desktop and narrow screen', {timeout:90000,skip:!chrome},async t=>{

@@ -631,3 +631,45 @@ export function createFileLibrary({root,json,body}){
   };
 }
 
+
+
+// File operations reused by per-chat storage. The caller supplies an already
+// authorized project data directory, never a path supplied by the browser.
+export async function ensureChatStorage(base,parts){
+  await safeDirectory(base);
+  let dir=base;for(const part of parts){
+    if(typeof part!=='string'||!/^[-A-Za-z0-9_]{1,90}$/.test(part)||part==='.'||part==='..')throw fault(400,'Некорректная папка чата');
+    const next=path.join(dir,part);if(!await statOrMissing(next)){await safeDirectory(dir,{native:false});try{await fs.mkdir(next,{mode:0o700})}catch(e){if(e.code!=='EEXIST')throw e}}
+    await safeDirectory(next,{native:false});dir=next;
+  }await safeDirectory(dir);return dir;
+}
+export async function uploadChatStorage(req,res,dir,name,max=MAX_UPLOAD){
+  validateName(name);max=Math.min(MAX_UPLOAD,max);
+  if(!/^application\/octet-stream(?:\s*;|$)/i.test(req.headers['content-type']??''))throw fault(415,'Ожидается application/octet-stream');
+  const declared=Number(req.headers['content-length']??0);if(declared>max){res.setHeader('Connection','close');throw fault(413,'Вложение слишком велико')}
+  return publishNew(dir,name,async handle=>{
+    let total=0;for await(const chunk of req.iterator({destroyOnReturn:false})){total+=chunk.length;if(total>max){res.setHeader('Connection','close');throw fault(413,'Вложение слишком велико')}await writeAll(handle,chunk)}
+    if(total<1||!req.complete||req.aborted||req.headers['content-length']!==undefined&&total!==declared)throw fault(400,'Загрузка прервана или файл пуст');
+  });
+}
+export async function readChatStorage(dir,name,size,signal){
+  const {handle,info}=await openFile(dir,name);
+  try{
+    if(info.size<1||info.size>MAX_UPLOAD||size!==undefined&&size!==info.size)throw fault(409,'Вложение изменилось или слишком велико');
+    const raw=Buffer.alloc(info.size);let offset=0;while(offset<raw.length){signal?.throwIfAborted();const {bytesRead}=await handle.read(raw,offset,raw.length-offset,offset);if(!bytesRead)throw fault(409,'Файл изменился');offset+=bytesRead}
+    const after=await handle.stat();if(after.size!==info.size||after.mtimeMs!==info.mtimeMs||!sameIdentity(after,info))throw fault(409,'Файл изменился при чтении');
+    return raw;
+  }finally{await handle.close()}
+}
+export async function storeChatStorageBytes(dir,name,bytes){
+  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>MAX_UPLOAD)throw fault(413,'Вложение слишком велико или пусто');
+  validateName(name);
+  try{return await publishNew(dir,name,handle=>writeAll(handle,bytes))}
+  catch(e){if(e.status!==409)throw e;const existing=await readChatStorage(dir,name,bytes.length);if(!existing.equals(bytes))throw fault(409,'В папке чата уже есть другой файл с этим именем');return {name,size:bytes.length}}
+}
+export async function downloadChatStorage(res,dir,name){return sendLibraryFile(res,dir,name)}
+
+export async function verifyChatStorageFile(dir,name,size,{native=true}={}){const {info}=await inspectFile(dir,name,{native});if(info.size!==size)throw fault(409,'Вложение изменилось');return [info.dev,info.ino,info.size,info.mtimeMs,info.ctimeMs].join(':')}
+
+// Internal metadata check only; encrypted records are never valid downloadable library files.
+export async function verifyChatRecordStamp(dir){await safeDirectory(dir,{native:false});const file=path.join(dir,'chat.enc'),info=await statOrMissing(file);if(!info?.isFile()||info.isSymbolicLink()||info.nlink!==1||!samePath(await fs.realpath(file),file))throw fault(409,'Архив чата изменился');return [info.dev,info.ino,info.size,info.mtimeMs,info.ctimeMs].join(':')}

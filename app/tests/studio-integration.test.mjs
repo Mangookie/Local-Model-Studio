@@ -32,6 +32,11 @@ test('real HTTP gateway routes, project/context, history and file exchange work 
         res.end(JSON.stringify({message:{content:JSON.stringify(plan)},prompt_eval_count:5,eval_count:3,eval_duration:1000000000}));return;
       }
       if(input?.model?.startsWith('qwen2.5-coder')&&input.messages.some(m=>m.content.includes('WORKFLOW_PARTIAL_FIXTURE'))){res.statusCode=500;res.end(JSON.stringify({error:'mock worker failed'}));return;}
+      if(input.messages.some(m=>m.content==='QA_AUTOCONTINUE_FIXTURE')){
+        const follow=input.messages.some(m=>m.content.includes('Продолжи уже начатый ответ с места остановки')),end={message:{content:follow?'finished fixture':'Partial fixture'},done:true,done_reason:follow?'stop':'length',eval_count:5,prompt_eval_count:3,eval_duration:500000000};
+        if(input.stream){res.setHeader('content-type','application/x-ndjson');res.end(JSON.stringify(end)+'\n')}else res.end(JSON.stringify(end));return;
+      }
+      if(input.messages.some(m=>m.content==='QA_LENGTH_FIXTURE')){const end={message:{content:'Partial fixture'},done:true,done_reason:'length',eval_count:5,prompt_eval_count:3};if(input.stream){res.setHeader('content-type','application/x-ndjson');res.end(JSON.stringify(end)+'\n')}else res.end(JSON.stringify(end));return;}
       if(input?.stream===true){res.setHeader('content-type','application/x-ndjson');res.write(JSON.stringify({message:{content:'Fixture '},done:false})+'\n');res.end(JSON.stringify({message:{content:'reply'},done:true,prompt_eval_count:5,eval_count:3,eval_duration:1000000000})+'\n')}else res.end(JSON.stringify({message:{content:'Fixture reply'},prompt_eval_count:5,eval_count:3,eval_duration:1000000000}));}
     else if(req.url==='/api/tags')res.end(JSON.stringify({models:[{name:'qwen2.5-coder:1.5b'},{name:'qwen2.5-coder:7b'},{name:'qwen3.5:0.8b'},{name:'qwen3.5:4b'},{name:'qwen3.5:9b'},{name:'qwen3-embedding:0.6b'}]}));
     else if(req.url==='/api/show')res.end(JSON.stringify({capabilities:input?.model==='qwen3-embedding:0.6b'?['embedding']:input?.model?.startsWith('qwen3.5:')?['completion','tools','vision']:['completion','tools']}));
@@ -86,6 +91,15 @@ test('real HTTP gateway routes, project/context, history and file exchange work 
     const knowledge=await request('/v1/knowledge');assert.equal(typeof knowledge.rules,'string');
     const revised=await request('/v1/knowledge',{method:'PUT',body:{revision:knowledge.revision,rules:'Fixture shared rule: respond concisely.',skills:[{name:'coding.md',content:'Fixture skill: use clear examples.'}]}});
     assert.equal(revised.revision,knowledge.revision+1);
+    const scopedRoute='/v1/projects/skills?project='+proj.id;
+    await request(scopedRoute,{auth:false,expected:401});
+    const scoped=await request(scopedRoute);assert.deepEqual(scoped.skills,[]);
+    const savedSkills=await request(scopedRoute,{method:'PUT',body:{revision:scoped.revision,skills:[{name:'project.md',content:'Only the fixture project.'}]}});
+    assert.equal(savedSkills.revision,1);assert.deepEqual((await request(scopedRoute)).skills,savedSkills.skills);
+    const onlyRules=await request('/v1/knowledge/rules');assert.equal(onlyRules.revision,revised.revision);
+    const savedRules=await request('/v1/knowledge/rules',{method:'PUT',body:{revision:onlyRules.revision,rules:'Fixture global rule, revised.'}});
+    assert.equal(savedRules.revision,onlyRules.revision+1);assert.deepEqual((await request('/v1/knowledge')).skills,revised.skills);
+
     const chat={id:'fixture-chat',title:'Fixture',model:'qwen2.5-coder:1.5b',reasoning:false,updated:Date.now(),projectId:proj.id,projectName:'Synthetic fixture',selectedFiles:[relative],messages:[{role:'user',content:'question',model:'',hadImage:false}]};
     const stored=await request('/v1/chat-history',{method:'PUT',body:{revision:0,chats:[chat]}});
     assert.equal(stored.chats[0].projectId,proj.id);assert.deepEqual(stored.chats[0].selectedFiles,[relative]);
@@ -106,12 +120,17 @@ test('real HTTP gateway routes, project/context, history and file exchange work 
     assert.equal(job.state,'done',job.error);
     assert.equal(mockInputs.length,1);
     const modelContext=mockInputs[0].messages.map(m=>m.content).join('\n');
-    assert.match(modelContext,/Fixture shared rule/);
+    assert.match(modelContext,/Fixture global rule, revised/);assert.match(modelContext,/Only the fixture project/);assert.doesNotMatch(modelContext,/Fixture skill: use clear examples/);
     assert.match(modelContext,/fixtureValue = 42/);
     assert.match(modelContext,/Web evidence fixture/);
     assert.match(modelContext,/Explain fixtureValue/);
     assert.ok(job.result.context.files.some(f=>f.path===relative));
     assert.equal(job.result.context.webSources[0].url,'https://example.com/public');
+    const lengthReply=await request('/v1/chat/completions',{method:'POST',body:{model:'qwen2.5-coder:1.5b',messages:[{role:'user',content:'QA_LENGTH_FIXTURE'}],max_tokens:5}});assert.equal(lengthReply.choices[0].finish_reason,'length');assert.equal(lengthReply.choices[0].message.content,'Partial fixture');
+    let continued=await request('/v1/chat/completions',{method:'POST',body:{model:'qwen2.5-coder:1.5b',historyScope:'chat',messages:[{role:'user',content:'QA_AUTOCONTINUE_FIXTURE'}],async:true,max_tokens:5},expected:202});
+    for(let i=0;i<100&&['queued','running','cancelling'].includes(continued.state);i++){await delay(200);continued=await request('/v1/jobs/'+continued.id)}
+    assert.equal(continued.state,'done');assert.equal(continued.result.text,'Partial fixture finished fixture');assert.equal(continued.result.tokens,10);assert.equal(continued.result.continuationSegments,2);assert.equal(continued.result.finishReason,undefined);assert.equal(mockInputs.filter(i=>i.messages.some(m=>m.content==='QA_AUTOCONTINUE_FIXTURE')).length,2);
+
     const saved=await request('/v1/exchange/save-result',{method:'POST',body:{jobId:job.id,name:'fixture-reply.txt'},expected:201});
     assert.equal(saved.name,'fixture-reply.txt');
     assert.match((await request('/v1/exchange/download?folder=output&name=fixture-reply.txt')).toString(),/Fixture reply/);
@@ -146,7 +165,7 @@ test('real HTTP gateway routes, project/context, history and file exchange work 
     let agent=await request('/v1/agent/jobs',{method:'POST',body:{model:'qwen2.5-coder:1.5b',prompt:'Explain fixtureValue',projectId:proj.id,webEnabled:false},expected:202});
     for(let i=0;i<120&&['queued','running','cancelling'].includes(agent.state);i++){await delay(250);agent=await request('/v1/jobs/'+agent.id);}
     assert.equal(agent.state,'done',agent.error);assert.match(agent.result.text,/Fixture reply/);assert.equal(agent.kind,'agent');assert.ok(Array.isArray(agent.result.trace));
-    assert.match(mockInputs.at(-1).messages.map(m=>m.content).join('\n'),/Fixture shared rule/);
+    assert.match(mockInputs.at(-1).messages.map(m=>m.content).join('\n'),/Fixture global rule, revised/);assert.match(mockInputs.at(-1).messages.map(m=>m.content).join('\n'),/Only the fixture project/);assert.doesNotMatch(mockInputs.at(-1).messages.map(m=>m.content).join('\n'),/Fixture skill: use clear examples/);
     await request('/v1/exchange/save-result',{method:'POST',body:{jobId:agent.id,name:'agent-reply.md'},expected:201});
     let semantic=await request('/v1/semantic/jobs',{method:'POST',body:{projectId:proj.id,query:'fixture'},expected:202});
     for(let i=0;i<120&&['queued','running','cancelling'].includes(semantic.state);i++){await delay(250);semantic=await request('/v1/jobs/'+semantic.id);}

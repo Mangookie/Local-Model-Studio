@@ -17,10 +17,11 @@
     [switch]$SaveToExchange
 )
 $ErrorActionPreference='Stop'
-$key=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'data\access-token.txt') -Raw).Trim()
+$root=(Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..')).FullName
+$key=(Get-Content -LiteralPath (Join-Path $root 'data\access-token.txt') -Raw).Trim()
 $headers=@{Authorization="Bearer $key"}
 $base='http://127.0.0.1:8787/v1'
-$exchangeRoot=Join-Path $PSScriptRoot 'Files To(or)Frow Local Model'
+$exchangeRoot=Join-Path $root 'Files To(or)Frow Local Model'
 $routes=@{status='/system/status';models='/models';jobs='/jobs';exchange='/exchange';projects='/projects';knowledge='/knowledge';'file-library'='/file-library';auto='/assistant/jobs';plan='/assistant/route';chat='/chat/completions';image='/images/generations';edit='/images/edits';upscale='/images/upscale';speech='/audio/speech';transcription='/audio/transcriptions';video='/video/generate';interpolate='/video/enhance'}
 function Save-ExchangeResult([string]$File,[string]$Id,[string]$Name){
     if(-not $File -and -not $Id){throw 'ResultFile or JobId is required'}
@@ -136,7 +137,7 @@ if ($Wait -and $Task -ne 'plan') {
         $job=Invoke-RestMethod "$base/jobs/$($job.id)" -Headers $headers
     }
 }
-if($job.result.file){$job.result | Add-Member -NotePropertyName localPath -NotePropertyValue (Join-Path $PSScriptRoot ('data\outputs\'+$job.result.file)) -Force}
+if($job.result.file){$job.result | Add-Member -NotePropertyName localPath -NotePropertyValue (Join-Path $root ('data\outputs\'+$job.result.file)) -Force}
 if($SaveToExchange -and $job.state -eq 'done'){
     $saved=Save-ExchangeResult $job.result.file $job.id $ResultName
     $job.result | Add-Member -NotePropertyName exchange -NotePropertyValue $saved -Force

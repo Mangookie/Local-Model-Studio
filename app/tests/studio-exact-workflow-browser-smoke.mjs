@@ -6,6 +6,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
 const root=studioPath(new URL('../../',import.meta.url)),chrome=(process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+await fs.mkdir(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224'),{recursive:true});
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'studio-exact-workflow-smoke-')),profile=path.join(temp,'profile');
 import {startFixture} from './studio-browser-fixture.mjs';
 const {server,base}=await startFixture(root);
@@ -27,7 +28,7 @@ try{
 
 
 
- const evidence=JSON.parse((await fs.readFile(path.join(root,'STUDIO-AUDIT-EVIDENCE-20261224','iteration5-real-exact-chart.json'),'utf8')).replace(/^\uFEFF/,''));
+ const evidence=JSON.parse((await fs.readFile(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224','iteration5-real-exact-chart.json'),'utf8')).replace(/^\uFEFF/,''));
  assert.equal(evidence.result.planSource,'calculator');assert.equal(evidence.result.verification.scope,'deterministic_chart');
  const prompt=evidence.request.prompt;
  await evaluate("window.fixtureReceipt="+JSON.stringify(evidence)+";window.fixturePosts=0;const old=window.fetch;window.fetch=async (u,o={})=>{if(String(u)==='/v1/workflow/jobs'&&String(o.method).toUpperCase()==='POST'){window.fixturePosts++;return new Response(JSON.stringify(window.fixtureReceipt),{status:202,headers:{'Content-Type':'application/json'}})}return old(u,o)};true");
@@ -39,7 +40,7 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:1});await wait(250);
   const a=await evaluate("(()=>{const r=document.querySelector('.workflow-review'),s=r.querySelector('summary');r.open=true;return {text:r.textContent,title:s.textContent,analyzer:document.querySelector('.workflow-analyzer').textContent,height:s.getBoundingClientRect().height,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,sliders:document.querySelectorAll('.workflow-answer .chart-param-number').length}})()");
   assert.match(a.title,/Проверка формулы/);assert.match(a.text,/языковая модель не использовалась/);assert.match(a.analyzer,/без языковых моделей/);assert.match(a.analyzer,/счётчики токенов здесь не применяются/);assert.doesNotMatch(a.analyzer,/Токены вход/);assert.equal(a.sliders,2);assert.ok(a.overflow<=1&&a.height>=(mobile&&w<=760?44:32)-1,JSON.stringify(a));checks.push({w,h,mobile,overflow:a.overflow,reviewHeight:a.height,sliders:a.sliders});
-  if(w===390||w===1440){await evaluate("document.querySelector('.workflow-review').scrollIntoView({block:'center',behavior:'instant'});true");const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'STUDIO-AUDIT-EVIDENCE-20261224','iteration5-exact-workflow-'+w+'.png'),Buffer.from(shot.data,'base64'))}
+  if(w===390||w===1440){await evaluate("document.querySelector('.workflow-review').scrollIntoView({block:'center',behavior:'instant'});true");const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(root,'data','qa','STUDIO-AUDIT-EVIDENCE-20261224','iteration5-exact-workflow-'+w+'.png'),Buffer.from(shot.data,'base64'))}
  }
  await evaluate("go('chat');openProjectChat({id:'fixture-exact',name:'Synthetic fixture',selectedFiles:[]},'quick');true");
  await until("document.querySelector('.chat-work-mode')?.value==='quick'");

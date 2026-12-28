@@ -30,7 +30,7 @@ try{
  assert.match(fixture,/studio-chart/);
  await evaluate("window.testPayload=null;window.fixtureText="+JSON.stringify(fixture)+";const old=window.fetch;window.fetch=async (u,o={})=>{const url=String(u),method=String(o.method||'GET').toUpperCase();if(method==='POST'){if(url==='/v1/workflow/jobs'||url==='/v1/chat/completions'){window.testPayload={...JSON.parse(o.body),url};return new Response(JSON.stringify({id:'11111111-1111-4111-8111-111111111111',kind:url.includes('workflow')?'workflow':'chat',state:'done',result:{text:window.fixtureText,steps:[],analyzer:{id:'qwen3.5:0.8b'}}}),{status:202,headers:{'Content-Type':'application/json'}})}return new Response('{}',{status:503,headers:{'Content-Type':'application/json'}})}return old(u,o)};true");
  const checked=[];
- for(const mode of ['chat','quick','deep','visual']){
+ for(const mode of ['chat','quick','deep']){
    const project={id:'fixture-'+mode,name:'Math fixture '+mode,selectedFiles:['example.md']};
    await evaluate("window.testPayload=null;openProjectChat("+JSON.stringify(project)+","+JSON.stringify(mode)+");true");
    await until("document.querySelector('.chat-work-mode')?.value==="+JSON.stringify(mode));
@@ -38,7 +38,7 @@ try{
    await until("window.testPayload&&document.querySelector('.conversation-message.assistant .studio-chart')");
    const payload=await evaluate("({url:window.testPayload.url,mode:window.testPayload.mode||null,project:window.testPayload.projectId,files:window.testPayload.selectedFiles,visualIntent:window.testPayload.visualIntent||null})");
    assert.equal(payload.project,project.id);assert.deepEqual(payload.files,['example.md']);
-   assert.equal(payload.mode,['quick','deep'].includes(mode)?mode:null);assert.equal(payload.visualIntent,mode==='visual'?'chart':null);
+   assert.equal(payload.mode,['quick','deep'].includes(mode)?mode:null);assert.equal(payload.visualIntent,null);
    const before=await evaluate("document.querySelector('.conversation-message.assistant .chart-plot svg path').getAttribute('d')");
    await evaluate("(()=>{const s=document.querySelector('.conversation-message.assistant .chart-slider input');s.value='2';s.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
    const after=await evaluate("document.querySelector('.conversation-message.assistant .chart-plot svg path').getAttribute('d')");assert.notEqual(before,after);

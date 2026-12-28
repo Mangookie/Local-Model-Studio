@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {explicitMediaIntent,directMediaIntent,latestMediaPrompt,validateWorkflowMediaInput,workflowMediaSource,mediaCompound} from '../media-intent.mjs';
+import {explicitMediaIntent,directMediaIntent,latestMediaPrompt,validateWorkflowMediaInput,workflowMediaSource,mediaCompound,directMediaPayload} from '../media-intent.mjs';
 import {chooseRoute,directMediaKind} from '../assistant-router.mjs';
 import {runWorkflow} from '../workflow-runtime.mjs';
 import {explicitSpeechText} from '../speech-text.mjs';
@@ -77,4 +77,41 @@ test('selected library media read uses exact original bytes and refuses stale si
   await assert.rejects(readLibraryMediaAttachment(temp,{...attachment,size:1}),{status:409});
   await assert.rejects(readLibraryMediaAttachment(temp,{...attachment,name:'../fixture.png'}),{status:400});
  }finally{await fs.unlink(file).catch(()=>{});for(const d of [category,dir,library,temp])await fs.rmdir(d).catch(()=>{});}
+});
+
+// Composer prefixes are ordinary user text, and must behave identically for quick/deep.
+test('composer media markers retain explicit parameters and never confuse graph text with media intent',()=>{
+ const input=(mode,prompt,extra={})=>({mode,priority:'balanced',prompt,userPrompt:prompt,...extra});
+ for(const mode of ['quick','deep']){
+  const speech=input(mode,'Озвучь: (голос: Бая) Построй график и объясни его.');
+  assert.equal(directMediaIntent(speech),'speech');
+  assert.equal(directMediaPayload(speech,'speech').prompt,'(голос: Бая) Построй график и объясни его.');
+  const image=input(mode,'Создай изображение: кот с книгой. Стиль: акварель');
+  assert.equal(directMediaIntent(image),'image');
+  assert.equal(directMediaPayload(image,'image').prompt,'кот с книгой. Стиль: акварель');
+  const imageChart=input(mode,'Создай изображение: плакат с графиком y=x^2');
+  assert.equal(directMediaIntent(imageChart),'image');
+  const video=input(mode,'Создай видео: птицы на озере');
+  assert.equal(directMediaIntent(video),'video');
+  assert.equal(directMediaPayload(video,'video').prompt,'птицы на озере');
+  const upscale=input(mode,'Улучши фото (2×)',{mediaAttachment:ref('image','sample.png'),mediaAttachmentCount:1});
+  assert.equal(directMediaIntent(upscale),'upscale');
+  assert.equal(directMediaPayload(upscale,'upscale').scale,2);
+  assert.equal(workflowMediaSource(upscale,'upscale').ref.name,'sample.png');
+  const ocr=input(mode,'Распознай текст на фото',{mediaAttachment:ref('image','sample.jpg'),mediaAttachmentCount:1});
+  assert.equal(directMediaIntent(ocr),'ocr');
+  assert.equal(workflowMediaSource(ocr,'ocr').ref.name,'sample.jpg');
+  const asr=input(mode,'Распознай речь (язык: en)',{mediaAttachment:ref('audio','sample.wav'),mediaAttachmentCount:1});
+  assert.equal(directMediaIntent(asr),'transcription');
+  assert.equal(directMediaPayload(asr,'transcription').language,'en');
+  assert.equal(workflowMediaSource(asr,'transcription').ref.name,'sample.wav');
+  const motion=input(mode,'Сделай видео плавнее',{mediaAttachment:ref('video','sample.mp4'),mediaAttachmentCount:1});
+  assert.equal(directMediaIntent(motion),'interpolate');
+  assert.equal(workflowMediaSource(motion,'interpolate').ref.name,'sample.mp4');
+  assert.equal(directMediaIntent(input(mode,'Построй график y=x^2')),null);
+  assert.throws(()=>directMediaPayload(input(mode,'Распознай речь (язык: xx)'),'transcription'),{status:400});
+  assert.throws(()=>workflowMediaSource(input(mode,'Улучши фото (4×)'),'upscale'),{status:400});
+  const contextual={...input(mode,'Улучши фото (4×)'),prompt:'Улучши фото (4×)\n\n[Предыдущий диалог] Улучши фото (2×)'};
+  assert.equal(directMediaPayload(contextual,'upscale').scale,4);
+ }
 });
