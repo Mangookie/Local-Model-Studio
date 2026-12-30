@@ -1,0 +1,37 @@
+/* Foreground call, existing Studio colors; no overlay blocking the conversation. */
+.agent-call{min-width:0;color:var(--text);font:inherit}
+.agent-call [hidden]{display:none!important}.agent-call-button{display:inline-flex!important;align-items:center;justify-content:center;gap:7px;min-height:36px!important;border-radius:10px!important;padding:7px 10px!important;border:1px solid var(--border)!important;background:var(--panel-2)!important;color:var(--text)!important;font-size:12px!important;font-weight:650;box-shadow:none!important;transition:background .16s ease,color .16s ease,border .16s ease}
+.agent-call-button svg{width:18px;height:18px;flex:none;color:var(--accent)}
+.agent-call-button:hover:not(:disabled),.agent-call-button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 10%,var(--panel))!important;border-color:color-mix(in srgb,var(--accent) 55%,var(--border))!important;transform:none!important}
+.agent-call-button:disabled{opacity:.45}
+.agent-call-panel{display:grid;gap:14px;padding:14px;min-width:0;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));background:var(--panel);border-radius:16px;animation:agent-call-in .22s ease-out}
+.agent-call-heading{display:flex;align-items:center;gap:13px;min-width:0}.agent-call-heading-text{display:grid;gap:5px;flex:1;min-width:0}.agent-call-heading-text strong{font-size:15px}.agent-call-status{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.agent-call-status.is-error{color:var(--danger,#d49a8d)}
+.agent-call-orb{width:46px;height:46px;flex:none;border-radius:50%;background:radial-gradient(circle at 38% 30%,var(--accent),color-mix(in srgb,var(--accent) 32%,var(--panel-2)));box-shadow:0 0 0 calc(3px + 9px*var(--agent-call-level,0)) color-mix(in srgb,var(--accent) 19%,transparent);transition:box-shadow .07s linear;position:relative}
+.agent-call[data-state=waiting] .agent-call-orb,.agent-call[data-state=transcribing] .agent-call-orb,.agent-call[data-state=speaking] .agent-call-orb{animation:agent-call-pulse 1.7s ease-in-out infinite}
+.agent-call[data-muted=true] .agent-call-orb{opacity:.45}
+.agent-call-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.agent-call-end{background:#a83c39!important;color:#fff!important;min-height:44px!important;padding:9px 16px!important;border-color:#c45c55!important;margin-left:auto}.agent-call-end:hover:not(:disabled){background:#b74843!important;border-color:#e0766d!important}.agent-call-end svg{color:#fff!important;width:21px;height:21px}
+.agent-call-preview{display:grid;gap:8px;padding:10px;background:var(--panel-2);border:1px solid var(--border);border-radius:12px;min-width:0}.agent-call-source{font-size:12px}.agent-call-video{display:block;width:100%;max-height:min(28vh,240px);min-height:80px;object-fit:contain;background:var(--bg);border-radius:8px}.agent-call-hint{font-size:11px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}.agent-call-audio{display:none}
+@keyframes agent-call-pulse{0%,100%{scale:1}50%{scale:1.1;box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 13%,transparent)}}@keyframes agent-call-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+@media(max-width:480px){.agent-call-panel{padding:10px;gap:10px}.agent-call-controls{gap:5px}.agent-call-controls .agent-call-button{font-size:11px!important;padding:7px!important}.agent-call-end{margin-left:0;flex:1 1 100%;width:100%}.agent-call-video{max-height:180px}}
+@media(prefers-reduced-motion:reduce){.agent-call *{animation:none!important;transition:none!important}}
+/* Live input meter and manual fallback: the meter reflects actual local audio level. */
+.agent-call-input-meter{height:5px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--border) 72%,transparent)}
+.agent-call-input-fill{height:100%;display:block;width:calc(var(--agent-input-level,0)*100%);background:var(--accent);border-radius:20px;transition:width .08s linear}
+.agent-call-manual[aria-pressed=true]{color:var(--text)!important;border-color:var(--accent)!important}
+.agent-call-manual[aria-pressed=true] svg{color:var(--danger,#d49a8d)}
+@media(max-width:480px){.agent-call-manual{flex:1 1 auto}}/* Explicit, feedback-safe barge-in: active during TTS preparation and playback. */
+.agent-call .agent-call-interrupt{min-height:44px!important;color:var(--text)!important;border-color:color-mix(in srgb,var(--accent) 45%,var(--border))!important}
+.agent-call .agent-call-interrupt:not(:disabled){background:var(--accent-soft)!important;color:var(--accent)!important}
+.agent-call .agent-call-interrupt:not(:disabled):hover{border-color:var(--accent)!important}
+@media(max-width:480px){.agent-call .agent-call-interrupt{flex:1 1 auto}}
+.agent-call .agent-call-observe-status{font-size:11px;line-height:1.45;color:var(--accent);overflow-wrap:anywhere}.agent-call[data-observing=true] .agent-call-preview{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+
+/* Same control height across call controls, including end. */
+.agent-call .agent-call-controls>.agent-call-button{box-sizing:border-box;height:44px!important;min-height:44px!important;max-height:44px!important;align-self:center;padding:8px 10px!important;line-height:1.15!important;white-space:nowrap!important}
+.agent-call .agent-call-controls>.agent-call-end{padding:8px 14px!important}
+@media(max-width:480px){.agent-call .agent-call-controls>.agent-call-button{height:44px!important;min-height:44px!important;max-height:44px!important;padding:7px 8px!important}.agent-call .agent-call-controls>.agent-call-end{flex:1 1 100%;width:100%;margin-left:0}}
+.agent-call-dock{position:fixed;right:16px;bottom:16px;z-index:55;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;border-radius:16px;box-shadow:0 12px 32px #0005}
+.agent-call-dock[hidden],.agent-call-parking[hidden]{display:none!important}
+.agent-call-dock .agent-call-panel{animation:none}
+@media(max-width:480px){.agent-call-dock{right:8px;bottom:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}}
+.agent-call-orb{display:grid;place-items:center;overflow:visible}.agent-call-avatar{display:grid;place-items:center;width:88%;height:88%;min-width:0;min-height:0;position:relative;pointer-events:none}.agent-call-avatar-stage{display:grid;place-items:center;width:100%;height:100%;position:relative;min-width:0;min-height:0}.agent-call-avatar-stage>.persona-art,.agent-call-avatar-stage>svg,.agent-call-avatar-stage>img{width:100%;height:100%;display:block;object-fit:contain;max-width:100%;max-height:100%}.agent-call-avatar-stage .persona-art{background:none!important;box-shadow:none!important}.agent-call-generic-avatar{color:var(--text);width:74%!important;height:74%!important}

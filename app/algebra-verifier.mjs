@@ -18,15 +18,36 @@ function squareRoot(r){const n=integerSqrt(r[0]),d=integerSqrt(r[1]);return n*n=
 function equationInput(prompt){
  if(typeof prompt!=='string'||prompt.length>400)return null;
  let s=prompt.trim().replace(/−/g,'-').replace(/×|·/g,'*').replace(/÷/g,'/').replace(/²/g,'^2').replace(/х/gi,'x');
- const short=/\s+краткий ответ(?:\s*,\s*до\s+\d{1,3}\s+слов)?[.!?]?$/i.test(s);
- s=s.replace(/(?:[.!?]\s*|\s*,\s*|\s+)краткий ответ(?:\s*,\s*до\s+\d{1,3}\s+слов)?[.!?]?$/i,'');
- const substitution=/\s+(?:и\s+)?проверь(?:те)?\s+(?:оба\s+)?кор(?:ня|ни)\s+подстановкой[.!?]?$/i.test(s);
- s=s.replace(/\s+(?:и\s+)?проверь(?:те)?\s+(?:оба\s+)?кор(?:ня|ни)\s+подстановкой[.!?]?$/i,'');
- s=s.replace(/\s+(?:и\s+)?объясни(?:те)?\s+решение[.!?]?$/i,'');
  // Deliberately only accept a standalone equation or narrowly recognized solve instruction.
- s=s.replace(/^(?:(?:please\s+)?(?:solve(?:\s+(?:the\s+)?equation)?|find\s+(?:the\s+)?(?:real\s+)?roots)|(?:пожалуйста,?\s+)?(?:реши(?:те)?(?:\s+(?:квадратное\s+)?уравнение)?|найди(?:те)?\s+(?:действительные\s+)?корни(?:\s+уравнения)?))\s*[:：]?\s*/i,'').replace(/[.!?]$/,'').trim();
- if(!/^[0-9xX+\-*/^().=\s]+$/.test(s)||!/[xX]/.test(s)||s.split('=').length!==2)return null;
- return {equation:s,short,substitution};
+ s=s.replace(/^(?:(?:please\s+)?(?:solve(?:\s+(?:the\s+)?(?:quadratic\s+)?equation)?|find\s+(?:the\s+)?(?:real\s+)?roots)|(?:пожалуйста,?\s+)?(?:реши(?:те)?(?:\s+(?:квадратное\s+)?уравнение)?|найди(?:те)?\s+(?:действительные\s+)?корни(?:\s+уравнения)?))\s*[:：]?\s*/i,'');
+ // Keep the equation and bounded, whitelisted explanation clauses only. Never
+ // silently discard a second equation, arbitrary instructions or requested code.
+ const matched=/^([0-9xX+\-*/^().=\s]+)([\s\S]*)$/.exec(s);
+ if(!matched)return null;
+ const equation=matched[1].trim().replace(/\.$/,'').trim();
+ if(!/^[0-9xX+\-*/^().=\s]+$/.test(equation)||!/[xX]/.test(equation)||equation.split('=').length!==2)return null;
+ let tail=matched[2].trim(),short=false,substitution=false,discriminant=false;
+ const clauses=[
+   [/^(?:краткий\s+ответ(?:\s*,\s*до\s+\d{1,3}\s+слов)?|brief\s+answer(?:\s*,\s*up\s+to\s+\d{1,3}\s+words)?|short\s+answer)/iu,'short'],
+   [/^(?:проверь(?:те)?\s+(?:(?:оба|все)\s+)?кор(?:ня|ни)\s+подстановкой|выполни(?:те)?\s+проверку\s+подстановкой|проверь(?:те)?\s+подстановкой|(?:check|verify)\s+(?:(?:both|all|the)\s+)*(?:roots|solutions)\s+by\s+substitution)/iu,'substitution'],
+   [/^(?:(?:объясни(?:те)?|вычисли(?:те)?|найди(?:те)?)\s+дискриминант|(?:explain|calculate|compute|find)\s+(?:the\s+)?discriminant)/iu,'discriminant'],
+   [/^(?:найди(?:те)?\s+(?:(?:оба|все|действительные)\s+)*кор(?:ня|ни)|find\s+(?:(?:both|all|the|real)\s+)*(?:roots|solutions)|объясни(?:те)?\s+решение|explain\s+(?:the\s+)?solution)/iu,'explain']
+ ];
+ // A punctuation or word boundary must precede every following clause.
+ // Accept combined sentences, commas and conjunctions, but never arbitrary suffixes.
+ for(let i=0;tail&&i<8;i++){
+   tail=tail.replace(/^[,.;:!?]+\s*/u,'').replace(/^(?:и|and)\s+/iu,'').trim();
+   if(!tail)break;
+   const clause=clauses.find(([pattern])=>pattern.test(tail));if(!clause)return null;
+   const end=clause[0].exec(tail)[0].length;
+   if(tail.length>end&&!/^[\s,.;:!?]/u.test(tail.slice(end)))return null;
+   if(clause[1]==='short')short=true;
+   else if(clause[1]==='substitution')substitution=true;
+   else if(clause[1]==='discriminant')discriminant=true;
+   tail=tail.slice(end).trim();
+ }
+ if(tail.replace(/^[.!?]+$/u,''))return null;
+ return {equation,short,substitution,discriminant};
 }
 function parse(s){
  const tokens=s.match(/\d+(?:\.\d+)?|[xX+\-*/^()]/g)||[];
@@ -66,20 +87,20 @@ const emptyList=value=>value===undefined||Array.isArray(value)&&value.length===0
 export function exactChatCalculation(input){
  if(!input||input.useExactCalculator!==true||input.reasoning===true||input.personaDesign===true||input.projectId!=null||input.visualPrompt!=null||input.visualIntent!=null&&input.visualIntent!=='off'||!emptyList(input.selectedFiles)||!emptyList(input.webSources)||!emptyList(input.sources)||!Array.isArray(input.messages)||input.messages.length!==1)return null;
  const message=input.messages[0];if(!message||message.role!=='user'||!emptyList(message.images)||Object.keys(message).some(k=>!['role','content','images'].includes(k)))return null;
- return calculateStandaloneArithmetic(message.content);
+ return calculateStandaloneArithmetic(message.content)??solvePolynomialEquation(message.content);
 }
 
 export function solvePolynomialEquation(prompt){
- const parsed=equationInput(prompt);if(!parsed)return null;const {equation,short,substitution}=parsed;
+ const parsed=equationInput(prompt);if(!parsed)return null;const {equation,short,substitution,discriminant}=parsed;
  try{
-   const [left,right]=equation.split('='),[c,b,a]=pAdd(parse(left),pNeg(parse(right)));
+   const [left,right]=equation.split('='),leftPolynomial=parse(left),rightPolynomial=parse(right),[c,b,a]=pAdd(leftPolynomial,pNeg(rightPolynomial));
    const coefficients={a:fmt(a),b:fmt(b),c:fmt(c)}, header='Локальный точный алгебраический калькулятор (действительные числа).\nУравнение: '+equation+'\nПосле раскрытия скобок и переноса влево: ('+fmt(a)+')x² + ('+fmt(b)+')x + ('+fmt(c)+') = 0.';
    let kind,roots=[],explanation;
    if(!a[0]&&!b[0]){kind=c[0]?'none':'all';explanation=c[0]?'Постоянное ненулевое равенство невозможно. Действительных корней нет.':'Получается тождество 0 = 0. Решение: все действительные x.'}
    else if(!a[0]){kind='linear';roots=[fmt(div(neg(c),b))];explanation='Линейное уравнение: x = -c/b = '+roots[0]+'.'}
    else{
      const d=sub(mul(b,b),mul(rational(4n),mul(a,c))),den=mul(rational(2n),a),base=neg(b);
-     const prefix='Дискриминант D = b² − 4ac = '+fmt(d)+'. ';
+     const prefix='Дискриминант D = b² − 4ac = ('+fmt(b)+')² − 4·('+fmt(a)+')·('+fmt(c)+') = '+fmt(d)+'. ';
      if(d[0]<0n){kind='none';explanation=prefix+'D < 0: действительных корней нет.'}
      else if(!d[0]){kind='double';roots=[fmt(div(base,den))];explanation=prefix+'D = 0: один различный действительный корень x = '+roots[0]+'.'}
      else{kind='two';const sq=squareRoot(d);
@@ -94,9 +115,18 @@ export function solvePolynomialEquation(prompt){
      if(add(mul(add(mul(a,x),b),x),c)[0]!==0n)throw Error('root residual');
    }
    let text=header+'\n'+explanation;
-   if(short&&roots.length)text='Точный локальный калькулятор. Ответ: x = '+roots.join(' или x = ')+'.';
-   if(substitution&&roots.length&&roots.every(x=>/^-?\d+(?:\/\d+)?$/.test(x))){
-     text+='\nПроверка подстановкой: '+roots.map(x=>'x = '+x+': '+equation.replace(/x/gi,'('+x+')')).join('; ')+'. Обе части равны.';
+   if(short&&!discriminant&&roots.length)text='Точный локальный калькулятор. Ответ: x = '+roots.join(' или x = ')+'.';
+   if(substitution){
+     if(roots.length&&roots.every(x=>/^-?\d+(?:\/\d+)?$/.test(x))){
+       const valueAt=(p,x)=>add(mul(add(mul(p[2],x),p[1]),x),p[0]);
+       text+='\nПроверка подстановкой:\n'+roots.map(root=>{
+         const [n,d='1']=root.split('/'),x=rational(BigInt(n),BigInt(d));
+         const l=valueAt(leftPolynomial,x),r=valueAt(rightPolynomial,x);
+         return 'x = '+root+': '+equation.replace(/x/gi,'('+root+')')+'; левая часть = '+fmt(l)+', правая часть = '+fmt(r)+'.';
+       }).join('\n')+'\nОбе части равны для каждого корня.';
+     }else if(roots.length&&a[0]){
+       text+='\nПроверка подстановкой обоих точных корней: для x = (−b ± √D)/(2a) выражение ax² + bx + c = (D − b² + 4ac)/(4a) = 0, так как D = b² − 4ac.';
+     }else if(kind==='none')text+='\nПроверять подстановкой нечего: действительных корней нет.';
    }
    return {method:'exact_polynomial_real_roots',equation,coefficients,kind,roots,text};
  }catch{return null}

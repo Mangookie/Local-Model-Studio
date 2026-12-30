@@ -214,3 +214,9 @@ test('creative simplification never collapses mixed or source-dependent tasks',a
  test('code review asks to trace each sample output and check requested examples, not just algorithm',async()=>{
  const analyses=[],calls=[];const {o}=config({input:{mode:'deep',priority:'fast',prompt:'Write Python code with two boundary examples'},analyze:async p=>{analyses.push(p);return p.format==='json'?{text:JSON.stringify({steps:[{task:'code',title:'Implement',prompt:'Write Python code'}]})}:review('needs_revision','Expected output conflicts with implementation','Corrected example')},execute:async p=>{calls.push(p);return {text:'def f(x): return x+1\nprint(f(0)) # 0'}}});const r=await runWorkflow(o);const reviewer=analyses.at(-1);assert.match(reviewer.system,/Мысленно проследи каждый приведённый вызов/);assert.match(reviewer.system,/отсутствующий обязательный пример означает needs_revision/);assert.match(reviewer.prompt,/print\(f\(0\)\) # 0/);assert.ok(calls.some(c=>c.prompt.includes('Мысленно сверь ожидаемый вывод каждого примера')));assert.equal(r.text,'Corrected example');assert.equal(r.verification.verdict,'needs_revision');
 });
+
+test('deep balanced simple standalone quadratic bypasses all model calls',async()=>{
+ const prompt='Реши квадратное уравнение 2x² − 7x + 3 = 0. Найди оба корня, объясни дискриминант и выполни проверку подстановкой.';
+ const {o,calls,analyses}=config({input:{mode:'deep',priority:'balanced',prompt},freeGiB:0.1});
+ const r=await runWorkflow(o);assert.equal(r.phase,'done');assert.equal(r.planSource,'calculator');assert.deepEqual(r.verification.algebra.roots,['1/2','3']);assert.match(r.text,/Дискриминант/);assert.match(r.text,/Проверка подстановкой/);assert.equal(calls.length,0);assert.equal(analyses.length,0);
+});

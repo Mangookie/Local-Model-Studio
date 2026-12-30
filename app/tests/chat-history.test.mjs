@@ -10,7 +10,7 @@ test('opt-in history is encrypted, bounded, and protected against stale device w
   assert.equal(path.dirname(dir),base);
   const marker='synthetic-private-note';
   const chat={id:'chat-1',title:'Test',model:'test-model',reasoning:false,updated:Date.now(),jobId:'do-not-save',
-    messages:[{role:'user',content:marker,model:'',origin:'Fixture laptop',hadImage:true,images:['do-not-save']},{role:'assistant',content:'synthetic truncated',outputTruncated:true,stats:{tokens:8,seconds:1.25}},{role:'assistant',content:'synthetic interrupted',outputInterrupted:'cancelled'}]};
+    messages:[{role:'user',content:marker,model:'',origin:'Fixture laptop',hadImage:true,images:['do-not-save']},{role:'assistant',content:'synthetic truncated',outputTruncated:true,stats:{tokens:8,seconds:1.25,totalSeconds:9.1,loadSeconds:3.5,promptSeconds:2.9,queueSeconds:0,cleanupSeconds:.3}},{role:'assistant',content:'synthetic interrupted',outputInterrupted:'cancelled'}]};
   try{
     const store=createChatHistory(dir);
     assert.deepEqual(await store.get(),{revision:0,chats:[]});
@@ -22,7 +22,7 @@ test('opt-in history is encrypted, bounded, and protected against stale device w
     assert.equal(one.chats[0].messages[0].content,marker);
     assert.equal(one.chats[0].messages[0].origin,'Fixture laptop');
     assert.equal(one.chats[0].messages[1].outputTruncated,true);
-    assert.deepEqual(one.chats[0].messages[1].stats,{tokens:8,seconds:1.25});
+    assert.deepEqual(one.chats[0].messages[1].stats,{tokens:8,seconds:1.25,totalSeconds:9.1,loadSeconds:3.5,promptSeconds:2.9,queueSeconds:0,cleanupSeconds:.3});
     assert.equal(one.chats[0].messages[2].outputInterrupted,'cancelled');
     assert.deepEqual(await createChatHistory(dir).get(),one);
     const disk=await fs.readFile(path.join(dir,'chat-history.enc'),'utf8');
@@ -56,7 +56,7 @@ test('opt-in history is encrypted, bounded, and protected against stale device w
   }
 });
 
-test('pinned/archive and project move survive encrypted revision sync; stale deletion is rejected',async()=>{
+test('pinned/archive, manual title and project move survive encrypted revision sync; stale deletion is rejected',async()=>{
   const base=os.tmpdir(),dir=await fs.mkdtemp(path.join(base,'local-ai-history-flags-'));
   assert.equal(path.dirname(dir),base);
   const marker='encrypted-only-pin-marker';
@@ -67,8 +67,8 @@ test('pinned/archive and project move survive encrypted revision sync; stale del
     assert.equal(Object.hasOwn(old.chats[0],'pinned'),false);
     assert.equal(Object.hasOwn(old.chats[0],'archived'),false);
     assert.deepEqual(await createChatHistory(dir).get(),old);
-    const pinned=await store.put({revision:1,chats:[{...old.chats[0],pinned:true,archived:false}]});
-    assert.equal(pinned.chats[0].pinned,true);
+    const pinned=await store.put({revision:1,chats:[{...old.chats[0],pinned:true,archived:false,titleManual:true}]});
+    assert.equal(pinned.chats[0].pinned,true);assert.equal(pinned.chats[0].titleManual,true);
     assert.equal(pinned.chats[0].archived,false);
     const archived=await store.put({revision:2,chats:[{...pinned.chats[0],pinned:true,archived:true,projectId:'new-project',projectName:'New name',selectedFiles:['new-note.md']}]});
     assert.deepEqual(await createChatHistory(dir).get(),archived);
@@ -77,7 +77,7 @@ test('pinned/archive and project move survive encrypted revision sync; stale del
     assert.equal(archived.chats[0].archived,true);
     await assert.rejects(store.put({revision:2,chats:[]}),{status:409});
     assert.deepEqual(await store.get(),archived);
-    for(const flag of ['pinned','archived'])for(const val of ['true',0,1,null,{},undefined]){
+    for(const flag of ['pinned','archived','titleManual'])for(const val of ['true',0,1,null,{},undefined]){
       await assert.rejects(store.put({revision:3,chats:[{...archived.chats[0],[flag]:val}]}),{status:400});
     }
     const restored=await store.put({revision:3,chats:[{...archived.chats[0],archived:false,pinned:false,projectId:''}]});

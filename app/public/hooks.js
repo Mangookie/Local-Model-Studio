@@ -93,7 +93,7 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
       hero.append(orbit);
     }
     const badges=el('div',null,'lh-badges');
-    badges.append(iconLabel(el('span',null,'lh-badge lh-accent'),'shield','Только по запросу'),iconLabel(el('span',null,'lh-badge'),'spark','Контекст, не команды'));
+    badges.append(iconLabel(el('span',null,'lh-badge lh-accent'),'shield',(globalThis.StudioI18n?.t('Только по запросу')??'Только по запросу')),iconLabel(el('span',null,'lh-badge'),'spark',(globalThis.StudioI18n?.t('Контекст, не команды')??'Контекст, не команды')));
     heroCopy.append(badges);root.append(hero);
 
     let catalogue=null;
@@ -110,38 +110,38 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
       }
     }
     if(!picker){
-      const headline=el('div',null,'lh-section-heading');headline.append(el('h2','Встроенные хуки'),el('span','Ограниченный набор действий · без выполнения произвольного кода'));
+      const headline=el('div',null,'lh-section-heading');headline.append(el('h2',(globalThis.StudioI18n?.t('Встроенные хуки')??'Встроенные хуки')),el('span','Ограниченный набор действий · без выполнения произвольного кода'));
       catalogue=el('div',null,'lh-hooks');root.append(headline,catalogue);drawCatalog(null);
     }
     const panel=el('section',null,'lh-panel');
     const panelTop=el('div',null,'lh-panel-head');
-    const panelTitle=el('div');panelTitle.append(el('div','ИСТОЧНИКИ','lh-eyebrow'),el('h2','Исследование в интернете'));
-    const modeSwitcher=el('div',null,'lh-mode');modeSwitcher.setAttribute('role','group');modeSwitcher.setAttribute('aria-label','Тип исследования');
-    const searchTab=iconLabel(button('','lh-mode-button'),'search','Найти'),articleTab=iconLabel(button('','lh-mode-button'),'doc','Прочитать URL');
+    const panelTitle=el('div');panelTitle.append(el('div',(globalThis.StudioI18n?.t('ИСТОЧНИКИ')??'ИСТОЧНИКИ'),'lh-eyebrow'),el('h2',(globalThis.StudioI18n?.t('Исследование в интернете')??'Исследование в интернете')));
+    const modeSwitcher=el('div',null,'lh-mode');modeSwitcher.setAttribute('role','group');modeSwitcher.setAttribute('aria-label',(globalThis.StudioI18n?.t('Тип исследования')??'Тип исследования'));
+    const searchTab=iconLabel(button('','lh-mode-button'),'search',(globalThis.StudioI18n?.t('Найти')??'Найти')),articleTab=iconLabel(button('','lh-mode-button'),'doc',(globalThis.StudioI18n?.t('Прочитать URL')??'Прочитать URL'));
     modeSwitcher.append(searchTab,articleTab);panelTop.append(panelTitle,modeSwitcher);panel.append(panelTop);
     const privacy=el('div',null,'lh-privacy');
     privacy.append(iconBadge(el('span',null,'lh-privacy-icon'),'shield'),el('p','Поиск передаёт только введённый здесь запрос выбранному публичному источнику; чтение URL обращается только к выбранной публичной странице. Переписки, правила и файлы проекта не отправляются.'));
     panel.append(privacy);
     const searchForm=el('form',null,'lh-form');
-    const queryLabel=el('label','Поисковый запрос','lh-label'),query=el('input');query.type='search';query.maxLength=MAX_QUERY;query.placeholder='Например: последние версии .NET';query.required=true;query.autocomplete='off';queryLabel.append(query);
-    const providerLabel=el('label','Источник','lh-label lh-provider-label'),provider=el('select');provider.setAttribute('aria-label','Источник поиска');providerLabel.append(provider);
-    const providerDefault=el('option','Wikipedia · статьи');providerDefault.value='wikipedia';provider.append(providerDefault);
-    const searchSubmit=iconLabel(el('button',null,'lh-primary'),'search','Найти');searchSubmit.type='submit';searchForm.append(queryLabel,providerLabel,searchSubmit);
+    const queryLabel=el('label',(globalThis.StudioI18n?.t('Поисковый запрос')??'Поисковый запрос'),'lh-label'),query=el('input');query.type='search';query.maxLength=MAX_QUERY;query.placeholder='Например: последние версии .NET';query.required=true;query.autocomplete='off';queryLabel.append(query);
+    const providerLabel=el('label',(globalThis.StudioI18n?.t('Источник')??'Источник'),'lh-label lh-provider-label'),provider=el('select');provider.setAttribute('aria-label',(globalThis.StudioI18n?.t('Источник поиска')??'Источник поиска'));providerLabel.append(provider);
+    const providerDefault=el('option',(globalThis.StudioI18n?.t('Wikipedia · статьи')??'Wikipedia · статьи'));providerDefault.value='wikipedia';provider.append(providerDefault);
+    const searchSubmit=iconLabel(el('button',null,'lh-primary'),'search',(globalThis.StudioI18n?.t('Найти')??'Найти'));searchSubmit.type='submit';searchForm.append(queryLabel,providerLabel,searchSubmit);
     const articleForm=el('form',null,'lh-form lh-article-form');
-    const urlLabel=el('label','Публичная HTTPS-ссылка','lh-label'),urlInput=el('input');urlInput.type='url';urlInput.placeholder='https://example.org/article';urlInput.maxLength=2048;urlInput.required=true;urlInput.autocomplete='off';urlLabel.append(urlInput);
-    const articleSubmit=iconLabel(el('button',null,'lh-primary'),'doc','Прочитать');articleSubmit.type='submit';articleForm.append(urlLabel,articleSubmit);
+    const urlLabel=el('label',(globalThis.StudioI18n?.t('Публичная HTTPS-ссылка')??'Публичная HTTPS-ссылка'),'lh-label'),urlInput=el('input');urlInput.type='url';urlInput.placeholder='https://example.org/article';urlInput.maxLength=2048;urlInput.required=true;urlInput.autocomplete='off';urlLabel.append(urlInput);
+    const articleSubmit=iconLabel(el('button',null,'lh-primary'),'doc',(globalThis.StudioI18n?.t('Прочитать')??'Прочитать'));articleSubmit.type='submit';articleForm.append(urlLabel,articleSubmit);
     panel.append(searchForm,articleForm);
     const status=el('div',null,'lh-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');panel.append(status);
     const results=el('div',null,'lh-results');panel.append(results);root.append(panel);
     const selection=el('section',null,'lh-selection');
     const selectionHead=el('div',null,'lh-selection-head'),selectionCopy=el('div');
-    selectionCopy.append(el('div','КОНТЕКСТ МОДЕЛИ','lh-eyebrow'),el('h2','Выбранные источники'));
-    const count=el('span','0 из 4','lh-count');selectionHead.append(selectionCopy,count);
+    selectionCopy.append(el('div',(globalThis.StudioI18n?.t('КОНТЕКСТ МОДЕЛИ')??'КОНТЕКСТ МОДЕЛИ'),'lh-eyebrow'),el('h2',(globalThis.StudioI18n?.t('Выбранные источники')??'Выбранные источники')));
+    const count=el('span',(globalThis.StudioI18n?.t('0 из 4')??'0 из 4'),'lh-count');selectionHead.append(selectionCopy,count);
     const selectedList=el('div',null,'lh-selected-list');
     const selectionBottom=el('div',null,'lh-selection-footer');
     const sourceNotice=el('div','До 4 источников · не более 3600 знаков текста. Содержание источника может быть непроверенным.','lh-small');
     const actions=el('div',null,'lh-selection-actions');
-    const clear=iconLabel(button('','lh-secondary'),'close','Очистить');
+    const clear=iconLabel(button('','lh-secondary'),'close',(globalThis.StudioI18n?.t('Очистить')??'Очистить'));
     const attach=iconLabel(button('','lh-primary'),'chat',picker?'Прикрепить к чату':'Открыть чат с источниками');
     actions.append(clear,attach);selectionBottom.append(sourceNotice,actions);
     selection.append(selectionHead,selectedList,selectionBottom);root.append(selection);
@@ -163,8 +163,8 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
     articleTab.addEventListener('click',()=>setMode('article'));
     function setBusy(now){
       busy=now;searchSubmit.disabled=now;articleSubmit.disabled=now;searchTab.disabled=now;articleTab.disabled=now;
-      iconLabel(searchSubmit,'search',now&&sourceMode==='search'?'Поиск…':'Найти');
-      iconLabel(articleSubmit,'doc',now&&sourceMode==='article'?'Чтение…':'Прочитать');
+      iconLabel(searchSubmit,'search',now&&sourceMode==='search'?'Поиск…':(globalThis.StudioI18n?.t('Найти')??'Найти'));
+      iconLabel(articleSubmit,'doc',now&&sourceMode==='article'?'Чтение…':(globalThis.StudioI18n?.t('Прочитать')??'Прочитать'));
       results.setAttribute('aria-busy',String(now));
     }
     function selectedPayload(){
@@ -187,7 +187,7 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
       for(const s of selected.values()){
         const row=el('div',null,'lh-selected-row');
         const details=el('div');details.append(el('strong',s.title),el('span',(s.kind==='article'?'Статья':'Сниппет')+' · '+shortHost(s.url)));
-        const remove=iconLabel(button('','lh-secondary lh-mini',()=>{selected.delete(s.url);drawResults();drawSelection()}),'close','Убрать');
+        const remove=iconLabel(button('','lh-secondary lh-mini',()=>{selected.delete(s.url);drawResults();drawSelection()}),'close',(globalThis.StudioI18n?.t('Убрать')??'Убрать'));
         row.append(details,remove);selectedList.append(row);
       }
       clear.disabled=!selected.size;attach.disabled=!payload.length;
@@ -218,11 +218,11 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
       const footer=el('div',null,'lh-result-actions');
       const already=selected.get(s.url)?.kind===s.kind;const upgrade=selected.has(s.url)&&!already;const pickButton=iconLabel(button('',already?'lh-selected-button':'lh-secondary',()=>toggleSource(s)),already?'check':upgrade?'refresh':'plus',already?'Выбрано':upgrade?'Заменить фрагмент':'Выбрать фрагмент');
       pickButton.setAttribute('aria-pressed',String(already));footer.append(pickButton);
-      if(s.kind==='snippet')footer.append(button('Прочитать страницу','lh-secondary',()=>{
+      if(s.kind==='snippet')footer.append(button((globalThis.StudioI18n?.t('Прочитать страницу')??'Прочитать страницу'),'lh-secondary',()=>{
         if(busy){notify('Дождись завершения текущего запроса.');return}
         urlInput.value=s.url;setMode('article');void readArticle(s.url);
       }));
-      footer.append(link(s.url),button('Копировать ссылку','lh-link-button',async()=>{try{await copyText(s.url);notify('Ссылка скопирована')}catch{notify('Не удалось скопировать ссылку',true)}}));
+      footer.append(link(s.url),button((globalThis.StudioI18n?.t('Копировать ссылку')??'Копировать ссылку'),'lh-link-button',async()=>{try{await copyText(s.url);notify((globalThis.StudioI18n?.t('Ссылка скопирована')??'Ссылка скопирована'))}catch{notify((globalThis.StudioI18n?.t('Не удалось скопировать ссылку')??'Не удалось скопировать ссылку'),true)}}));
       card.append(footer);return card;
     }
     function drawResults(){
@@ -241,7 +241,7 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
       const value=txt(query.value,MAX_QUERY);
       if(value.length<2){setStatus('Введите хотя бы два символа запроса.',true);return}
       const seq=++searchSeq;
-      setBusy(true);setStatus('Ищем в публичных источниках…');
+      setBusy(true);setStatus((globalThis.StudioI18n?.t('Ищем в публичных источниках…')??'Ищем в публичных источниках…'));
       try{
         const body={query:value};if(provider.value)body.provider=provider.value;
         const response=await api('/hooks/search',{method:'POST',body:JSON.stringify(body)});
@@ -296,13 +296,13 @@ function iconBadge(node,name){node.append(partIcon(name));return node}
     if(typeof options.api!=='function'||typeof options.onAttach!=='function')return;
     const previous=document.querySelector('dialog.lh-dialog');if(previous){previous.close();previous.remove()}
     const dialog=el('dialog',null,'lh-dialog');
-    dialog.setAttribute('aria-label','Публичные веб-источники');
+    dialog.setAttribute('aria-label',(globalThis.StudioI18n?.t('Публичные веб-источники')??'Публичные веб-источники'));
     const top=el('div',null,'lh-dialog-top');
-    top.append(el('strong','Web Lab'),iconLabel(button('','lh-secondary',()=>closePicker()),'close','Закрыть'));
+    top.append(el('strong','Web Lab'),iconLabel(button('','lh-secondary',()=>closePicker()),'close',(globalThis.StudioI18n?.t('Закрыть')??'Закрыть')));
     const host=el('div',null,'lh-dialog-body');dialog.append(top,host);
     document.body.append(dialog);
     let instance,cleaned=false;
-    const cleanup=()=>{if(cleaned)return;cleaned=true;instance?.dispose();dialog.remove()}; const closePicker=()=>{if(dialog.open)dialog.close();cleanup()};
+    const cleanup=()=>{if(cleaned)return;cleaned=true;instance?.dispose();window.StudioModalMotion.remove(dialog)}; const closePicker=()=>{if(dialog.open)dialog.close();cleanup()};
     dialog.addEventListener('close',cleanup,{once:true});
     try{
       dialog.showModal();

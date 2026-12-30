@@ -62,7 +62,7 @@ const HISTORY_LIMIT=100;
 const HISTORY_MAX=2*1024*1024;
 const JOB_KINDS=new Set(['chat','agent','workflow','semantic','ocr','image','upscale','video','interpolate','speech','transcription']);
 const DONE=new Set(['done','error','cancelled']);
-const STAGE_KINDS=new Set(['vision','ocr','planner','synthesis','review','chat','code','image','speech','video','translation','media-startup']);
+const STAGE_KINDS=new Set(['vision','ocr','planner','synthesis','review','chat','code','image','speech','video','upscale','translation','media-startup']);
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const pathEqual=(a,b)=>process.platform==='win32'?path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase():path.resolve(a)===path.resolve(b);
 export function createMetricsHistory(directory,modelIds=[]){
@@ -70,7 +70,7 @@ export function createMetricsHistory(directory,modelIds=[]){
   const model=id=>allowed.has(id)?id:null;
   const time=x=>Number.isSafeInteger(x)&&x>=0?x:null;
   function cleanMetrics(m){
-    const stages=(Array.isArray(m?.stages)?m.stages:[]).slice(0,24).filter(s=>s&&/^(?:vision|ocr|planner|synthesis|review(?:-2)?|step-[1-3]|translation-(?:[1-9]|1\d|2[0-4])|media-startup-[1-3])$/.test(s.id)&&STAGE_KINDS.has(s.kind)).map(s=>({id:s.id,kind:s.kind,model:model(s.model),state:DONE.has(s.state)?s.state:'unknown',wallMs:duration(s.wallMs),usage:withRates(s.usage,duration(s.wallMs)),...(normalizeWorkerTimings(s.workerTimings)?{workerTimings:normalizeWorkerTimings(s.workerTimings)}:{})}));
+    const stages=(Array.isArray(m?.stages)?m.stages:[]).slice(0,24).filter(s=>s&&/^(?:vision|ocr|planner|compound-plan|synthesis|review(?:-2)?|step-(?:[1-9]|1[0-2])|translation-(?:[1-9]|1\d|2[0-4])|media-startup-[1-3])$/.test(s.id)&&STAGE_KINDS.has(s.kind)).map(s=>({id:s.id,kind:s.kind,model:model(s.model),state:DONE.has(s.state)?s.state:'unknown',wallMs:duration(s.wallMs),usage:withRates(s.usage,duration(s.wallMs)),...(normalizeWorkerTimings(s.workerTimings)?{workerTimings:normalizeWorkerTimings(s.workerTimings)}:{})}));
     const executionMs=duration(m?.executionMs);
     return {queuedMs:duration(m?.queuedMs),executionMs,cleanupMs:duration(m?.cleanupMs),...Object.fromEntries(['preparationMs','handlerMs','stageGapMs'].filter(k=>duration(m?.[k])!==null).map(k=>[k,m[k]])),totalMs:duration(m?.totalMs),usage:withRates(m?.usage,executionMs),...(normalizeWorkerTimings(m?.workerTimings)?{workerTimings:normalizeWorkerTimings(m.workerTimings)}:{}),stages};
   }

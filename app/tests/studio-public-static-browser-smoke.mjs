@@ -22,6 +22,10 @@ try{
   await wait(350);
   const a=await evaluate("({ready:document.readyState,keyEmpty:document.querySelector('#key').value==='',shellHidden:document.querySelector('#shell').classList.contains('hidden'),visible:document.querySelector('#login-form').getBoundingClientRect().width>0,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,styles:document.styleSheets.length})");
   assert.ok(a.keyEmpty&&a.shellHidden&&a.visible&&a.overflow<=1&&a.styles>=5,JSON.stringify(a));
+  for(const name of ['agent-dialog.js','agent-dialog.css','agent-dialog-media.js','agent-dialog-media.css','agent-call.js','agent-call.css','agent-task-style.js','agent-task-style.css','persona-creation.js','persona-creation.css']){
+   const resource=[...responses.values()].find(r=>new URL(r.url).pathname==='/'+name);assert.ok(resource,name+' not requested');assert.equal(resource.status,200,name+' must be public');assert.match(resource.mimeType,name.endsWith('.css')?/^text\/css$/:/javascript/,name+' MIME mismatch');
+  }
+  assert.equal(await evaluate("typeof window.StudioAgentDialog==='object'&&typeof window.StudioAgentDialogMedia==='object'&&typeof window.StudioAgentCall==='object'&&typeof window.StudioAgentTaskStyle==='object'&&typeof window.StudioPersonaCreation==='object'"),true,'Agent modules failed to execute');
   const app=[...responses.values()].find(r=>new URL(r.url).pathname==='/app.js');assert.ok(app,'public JS response missing');
   const headers=Object.fromEntries(Object.entries(app.headers).map(([k,v])=>[k.toLowerCase(),v]));
   assert.match(headers['cache-control']||'',/private.*must-revalidate/);assert.ok(headers.etag);assert.match(headers['content-encoding']||'',/br|gzip/);
@@ -30,7 +34,7 @@ try{
   responses.clear();extras.clear();await send('Page.reload',{ignoreCache:false});await until("document.readyState==='complete'&&typeof window.StudioCharts==='object'&&document.querySelector('#login')&&!document.querySelector('#login').classList.contains('hidden')");await wait(250);
   const conditional=[...responses.entries()].filter(([id,r])=>extras.get(id)===304).map(([id,r])=>new URL(r.url).pathname);
   const other=requests.filter(u=>u.startsWith('http')&&!u.startsWith(url));assert.deepEqual(other,[]);
-  assert.ok(requests.every(u=>!u.includes('/v1/')||u.includes('/healthz')),'Unexpected authenticated request');
+  assert.ok(requests.every(u=>!u.includes('/v1/')||u.includes('/healthz')||u.endsWith('/v1/auth/session')),'Unexpected authenticated request');
   checks.push({name,width,height,styles:a.styles,overflow:a.overflow,encoding:headers['content-encoding'],revalidated:conditional.length,appRevalidated:conditional.includes('/app.js')});
  }
  assert.deepEqual(exceptions,[]);console.log(JSON.stringify({passed:true,publicOnly:true,checks,exceptions}));

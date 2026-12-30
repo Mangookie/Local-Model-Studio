@@ -28,7 +28,7 @@ try{
 
 
  const checks=[];
- const state=()=>evaluate("(()=>{const n=document.querySelector('#nav');return [...n.querySelectorAll('.studio-nav-group')].map(g=>({id:g.dataset.navGroup,expanded:g.querySelector('.studio-nav-group-toggle').getAttribute('aria-expanded'),h:Math.round(g.querySelector('.studio-nav-group-panel').getBoundingClientRect().height),inert:g.querySelector('.studio-nav-group-panel').inert,current:g.classList.contains('contains-current-page'),currentText:g.querySelector('.studio-nav-group-current').textContent,header:g.querySelector('.studio-nav-group-toggle').getBoundingClientRect().height,links:g.querySelectorAll('button[data-page]').length,focus:document.activeElement?.id,stored:JSON.parse(localStorage.getItem('localAINavCollapsedGroupsV1')||'[]')}))})()");
+ const state=()=>evaluate("(()=>{const n=document.querySelector('#nav');return [...n.querySelectorAll('.studio-nav-group')].map(g=>({id:g.dataset.navGroup,expanded:g.querySelector('.studio-nav-group-toggle').getAttribute('aria-expanded'),h:Math.round(g.querySelector('.studio-nav-group-panel').getBoundingClientRect().height),inert:g.querySelector('.studio-nav-group-panel').inert,current:g.classList.contains('contains-current-page'),currentText:g.querySelector('.studio-nav-group-current').textContent,header:g.querySelector('.studio-nav-group-toggle').offsetHeight,links:g.querySelectorAll('button[data-page]').length,focus:document.activeElement?.id,stored:JSON.parse(localStorage.getItem('localAINavCollapsedGroupsV1')||'[]')}))})()");
  const clickGroup=id=>evaluate("document.querySelector('#studio-nav-group-"+id+"').click();true");
  const verify=async(id,open)=>{
   await wait(340);

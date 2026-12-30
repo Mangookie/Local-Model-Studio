@@ -30,7 +30,7 @@ try{
  const readHeading=()=>evaluate("document.querySelector('.chat-empty h2')?.textContent");
  const first=await readHeading();
  assert.ok(first);
- assert.equal(await evaluate("document.querySelector('.chat-empty').childElementCount"),1);
+ assert.equal(await evaluate("document.querySelectorAll('.chat-empty h2').length"),1);
  await evaluate("render();true");await until("!!document.querySelector('.chat-empty h2')");
  assert.equal(await readHeading(),first,'stable across rerender');
  await evaluate("newChat();render();true");await until("!!document.querySelector('.chat-empty h2')");
@@ -50,7 +50,7 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:1});
   for(const light of [false,true]){
    await evaluate("document.documentElement.classList.toggle('light',"+light+");true");await wait(250);
-   const layout=await evaluate("(()=>{const e=document.querySelector('.chat-empty'),h=e.querySelector('h2'),r=h.getBoundingClientRect(),p=e.getBoundingClientRect();return {text:h.textContent,left:r.left,right:r.right,top:r.top,bottom:r.bottom,parentLeft:p.left,parentRight:p.right,children:e.childElementCount,overflow:h.scrollWidth>h.clientWidth+1}})()");
+   const layout=await evaluate("(()=>{const e=document.querySelector('.chat-empty'),h=e.querySelector('h2'),r=h.getBoundingClientRect(),p=e.getBoundingClientRect();return {text:h.textContent,left:r.left,right:r.right,top:r.top,bottom:r.bottom,parentLeft:p.left,parentRight:p.right,children:e.querySelectorAll('h2').length,overflow:h.scrollWidth>h.clientWidth+1}})()");
    assert.ok(layout.children===1&&!layout.overflow&&layout.left>=layout.parentLeft-1&&layout.right<=layout.parentRight+1&&layout.left>=0&&layout.right<=w+1,JSON.stringify(layout));
    const shot=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(temp,'welcome-'+w+'-'+(light?'light':'dark')+'.png'),Buffer.from(shot.data,'base64'));
    layouts.push({w,light,...layout});

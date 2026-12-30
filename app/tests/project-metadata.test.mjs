@@ -10,7 +10,7 @@ test('project metadata CAS, pin, sections, reversible archive and legacy compati
   assert.equal(path.dirname(root),base);
   const json=(r,code,v)=>{r.writeHead(code,{'Content-Type':'application/json'});r.end(JSON.stringify(v));};
   const body=async(req,limit=8192)=>{let buf=[],n=0;for await(const c of req){n+=c.length;if(n>limit)throw Object.assign(Error('too large'),{status:413});buf.push(c);}return JSON.parse(Buffer.concat(buf).toString('utf8'));};
-  const w=createProjectWorkspace({root,json,body});
+  const recycled=[];const recovery=path.join(root,'fixture-recycled');await fs.mkdir(recovery);const w=createProjectWorkspace({root,json,body,recycleDirectory:async folder=>{assert.equal(path.dirname(folder),path.join(root,'Projects','Workspaces'));recycled.push(folder);await fs.rename(folder,path.join(recovery,path.basename(folder)))}});
   const server=http.createServer(async(req,res)=>{try{await w.handle(req,res,new URL(req.url,'http://127.0.0.1'));}catch(e){if(!res.headersSent)json(res,e.status||500,{error:e.message});else res.end();}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url='http://127.0.0.1:'+server.address().port;
@@ -54,6 +54,17 @@ test('project metadata CAS, pin, sections, reversible archive and legacy compati
     const outcomes=await Promise.all([action('update',legacyId,0,{name:'Legacy A'}),action('update',legacyId,0,{name:'Legacy B'})]);
     assert.deepEqual(outcomes.map(x=>x.status).sort(),[200,409]);
     assert.equal((await w.readProject(legacyId,'legacy.txt')).content,'old format');
+    const discard=await post('/v1/projects/create',{name:'Fixture discard'});assert.equal(discard.status,201);
+    await fs.writeFile(path.join(discard.location,'demo.txt'),'synthetic');
+    assert.equal((await action('delete',discard.id,0,{confirmName:'Wrong'})).status,409);
+    assert.equal((await action('delete',discard.id,1,{confirmName:discard.name})).status,409);
+    assert.equal((await action('remove',discard.id,0)).status,200);
+    const rebound=await post('/v1/projects/link',{folder:'Fixture discard',restoreArchived:true});assert.equal(rebound.status,201);assert.equal(rebound.id,discard.id);assert.equal(rebound.revision,2);
+    const missing=await action('delete',discard.id,2,{confirmName:discard.name});assert.equal(missing.status,200);assert.equal(missing.recycled,true);assert.equal(recycled.length,1);
+    await assert.rejects(fs.access(discard.workspaceLocation));assert.equal(await fs.readFile(path.join(recovery,'Fixture discard','Project','demo.txt'),'utf8'),'synthetic');
+    assert.ok(!(await call('/v1/projects')).projects.some(x=>x.id===discard.id));assert.equal(await fs.readFile(path.join(location,'important.txt'),'utf8'),'original file');
+    assert.equal((await action('delete',legacyId,1,{confirmName:(await call('/v1/projects')).projects.find(x=>x.id===legacyId).name})).status,403);
+
   }finally{
     await new Promise(resolve=>server.close(resolve));
     const real=await fs.realpath(root);assert.equal(path.dirname(real).toLowerCase(),path.resolve(base).toLowerCase());await fs.rm(root,{recursive:true,force:true});

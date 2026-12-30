@@ -5,6 +5,22 @@
 !/README.md
 !/package.json
 !/app/
+!/browser-extension/
+/browser-extension/*
+!/browser-extension/manifest.json
+!/browser-extension/*.mjs
+!/browser-extension/*.js
+!/browser-extension/*.html
+!/browser-extension/*.css
+/browser-extension/*.png
+!/browser-extension/*.svg
+!/browser-extension/icons/
+/browser-extension/icons/*
+!/browser-extension/icons/*.png
+!/browser-extension/tests/
+/browser-extension/tests/*
+!/browser-extension/tests/*.mjs
+!/browser-extension/tests/*.js
 !/docs/
 !/local-ai/
 /local-ai/*
@@ -29,12 +45,41 @@
 !/app/public/favicon.ico
 !/app/public/manrope-variable.ttf
 !/app/public/manrope-OFL.txt
+# Fixed synthetic, reviewed guide illustrations only.
+!/app/public/guide-chrome-developer-ru.png
+!/app/public/guide-chrome-developer-en.png
+!/app/public/guide-chrome-device-ru.png
+!/app/public/guide-chrome-device-en.png
+!/app/public/guide-chrome-download-ru.png
+!/app/public/guide-chrome-download-en.png
+!/app/public/guide-chrome-load-ru.png
+!/app/public/guide-chrome-load-en.png
+!/app/public/guide-chrome-menu-ru.png
+!/app/public/guide-chrome-menu-en.png
+!/app/public/guide-chrome-preview-ru.png
+!/app/public/guide-chrome-preview-en.png
+!/app/public/guide-chrome-settings-ru.png
+!/app/public/guide-chrome-settings-en.png
 /app/tests/*
 !/app/tests/*.mjs
 !/app/tests/*.py
 !/app/tests/*.ps1
 
 # Public documentation is included; personal instructions and archives are local.
+/docs/*
+!/docs/BROWSER-COMPANION.en.md
+!/docs/BROWSER-COMPANION.md
+!/docs/CHROME-STORE-LISTING.md
+!/docs/CHROME-STORE-PRIVACY.md
+!/docs/DESIGN.en.md
+!/docs/DESIGN.md
+!/docs/MODEL-LAYOUT.en.md
+!/docs/MODEL-LAYOUT.md
+!/docs/README.en.md
+!/docs/SECURITY.md
+!/docs/SECURITY.ru.md
+!/docs/USER-GUIDE.en.md
+!/docs/USER-GUIDE.md
 /docs/local/
 
 # Reviewed Windows launcher and script entry points.
@@ -51,6 +96,7 @@
 !/scripts/install/Continue-Install.ps1
 !/scripts/install/Install-LocalAI.ps1
 !/scripts/install/Install-VideoTools.ps1
+!/scripts/install/Install-VoiceCloning.ps1
 !/scripts/runtime/
 /scripts/runtime/*
 !/scripts/runtime/Open-LocalAI.ps1
@@ -59,6 +105,8 @@
 !/scripts/maintenance/
 /scripts/maintenance/*
 !/scripts/maintenance/Migrate-LocalRuntime.ps1
+!/scripts/maintenance/Migrate-ModelFolders.ps1
+!/scripts/maintenance/Build-ChromeExtension.ps1
 !/scripts/maintenance/Repair-MediaRuntime.ps1
 !/scripts/maintenance/Start-MediaWhenReady.ps1
 !/scripts/maintenance/Verify-PendingMedia.ps1
@@ -137,3 +185,51 @@
 !/local-ai/config/models/
 /local-ai/config/models/*
 !/local-ai/config/models/Qwen3.8.Modelfile
+
+# Version category skeleton only. All contents, including local indexes, stay private.
+!/local-ai/models/
+/local-ai/models/*
+!/local-ai/models/language/
+/local-ai/models/language/*
+!/local-ai/models/language/.gitkeep
+!/local-ai/models/code/
+/local-ai/models/code/*
+!/local-ai/models/code/.gitkeep
+!/local-ai/models/vision/
+/local-ai/models/vision/*
+!/local-ai/models/vision/.gitkeep
+!/local-ai/models/embedding/
+/local-ai/models/embedding/*
+!/local-ai/models/embedding/.gitkeep
+!/local-ai/models/speech-recognition/
+/local-ai/models/speech-recognition/*
+!/local-ai/models/speech-recognition/.gitkeep
+!/local-ai/models/speech-synthesis/
+/local-ai/models/speech-synthesis/*
+!/local-ai/models/speech-synthesis/.gitkeep
+!/local-ai/models/image-generation/
+/local-ai/models/image-generation/*
+!/local-ai/models/image-generation/.gitkeep
+!/local-ai/models/image-recognition/
+/local-ai/models/image-recognition/*
+!/local-ai/models/image-recognition/.gitkeep
+!/local-ai/models/image-enhancement/
+/local-ai/models/image-enhancement/*
+!/local-ai/models/image-enhancement/.gitkeep
+!/local-ai/models/video-generation/
+/local-ai/models/video-generation/*
+!/local-ai/models/video-generation/.gitkeep
+!/local-ai/models/video-enhancement/
+/local-ai/models/video-enhancement/*
+!/local-ai/models/video-enhancement/.gitkeep
+!/local-ai/config/studio-extra-model-paths.yaml
+
+# Private voice references, voice profiles and generated audio never belong in Git.
+/data/custom-voices/
+/local-ai/tools/chatterbox/
+/local-ai/models/speech-synthesis/chatterbox/
+**/*_sound.ogg
+**/custom-voices/**
+
+# Local-only Chrome distribution archive; no credentials or private keys in source builds.
+/release/Local-Model-Studio-Chrome-*.zip

@@ -19,6 +19,7 @@ if mode == "speech":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from speech_profile import speech_profile
     from speech_voices import split_voice_segments, voice_info, explicit_voice_profile, comparison_voices
+    from model_paths import resolve_model_file
     segments, explicit_voice = split_voice_segments(value)
     literal_text = "\n".join(text for _, text in segments)
     requested_engine = sys.argv[5] if len(sys.argv) > 5 else "natural"
@@ -94,7 +95,7 @@ try {
                     del model
                     model = None
                     gc.collect()
-                model_path = root / "local-ai" / "models" / info["file"]
+                model_path = resolve_model_file(root / "local-ai" / "models", info["file"])
                 if not model_path.is_file() or model_path.is_symlink():
                     raise RuntimeError("TTS_MODEL_UNAVAILABLE: Voice package is not installed")
                 if "size" in info and model_path.stat().st_size != info["size"]:
@@ -135,10 +136,14 @@ try {
             speech["comparison"] = True
             speech["segments"] = voice_timeline
 elif mode == "transcription":
+    # The embedded Windows interpreter does not add the script directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from model_paths import resolve_model_file
+    from asr_profile import transcription_options, transcription_metadata
     import numpy as np
     from faster_whisper import WhisperModel
     mark("importMs")
-    model = WhisperModel(str(root / "local-ai" / "models" / "whisper-small"), device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
+    model = WhisperModel(str(resolve_model_file(root / "local-ai" / "models", "whisper-small")), device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
     mark("modelLoadMs")
     # Decode with our local FFmpeg to avoid PyAV API changes across versions.
     decoded = subprocess.run(
@@ -149,8 +154,6 @@ elif mode == "transcription":
     )
     waveform = np.frombuffer(decoded.stdout, dtype=np.float32)
     mark("decodeMs")
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from asr_profile import transcription_options, transcription_metadata
     language = sys.argv[4] if len(sys.argv) > 4 else "auto"
     options = transcription_options(language, waveform.size)
     if not waveform.size or float(np.max(np.abs(waveform))) < 0.0001:

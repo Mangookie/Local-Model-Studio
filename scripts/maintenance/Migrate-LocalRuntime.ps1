@@ -8,7 +8,14 @@ foreach($name in $mapping.Keys){
     $source=Join-Path $root $name
     if(Test-Path -LiteralPath $source){$pending+=@([pscustomobject]@{From=$source;To=(Join-Path $destination $mapping[$name]);Name=$name})}
 }
-if(!$pending.Count){return}
+function Refresh-OcrTemplates {
+    $ocrPath=Join-Path $destination 'tools\ocr'
+    if(Test-Path -LiteralPath $ocrPath -PathType Container){
+        $installer=Join-Path $root 'app\install-ocr.ps1'
+        if(Test-Path -LiteralPath $installer -PathType Leaf){& $installer -RefreshOnly}
+    }
+}
+if(!$pending.Count){Refresh-OcrTemplates;return}
 function Check-Directory([string]$path){
     $item=Get-Item -LiteralPath $path -Force
     if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Resolve-Path -LiteralPath $path).Path -ine $path){throw 'Unsafe runtime directory.'}
@@ -67,3 +74,6 @@ try{
     }
     throw
 }
+
+# Refresh the OCR worker after the move, using the new physical layout.
+Refresh-OcrTemplates

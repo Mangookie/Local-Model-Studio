@@ -62,7 +62,7 @@ try{
  await evaluate("document.querySelector('.studio-audio-volume').click();true");check(await evaluate("document.querySelector('.studio-audio-player audio').muted"),'mute');
  await evaluate("(()=>{const e=document.querySelector('.studio-audio-seek');e.value=1.5;e.dispatchEvent(new Event('input'));return true})()");check(await evaluate("Math.abs(document.querySelector('.studio-audio-player audio').currentTime-1.5)<.1"),'seek');
  await evaluate("document.querySelector('.studio-chat-media>summary').click();true");await until("!document.querySelector('.studio-chat-media').open");check(await evaluate("document.querySelector('.studio-audio-player audio').paused"),'collapse pauses media');
- await evaluate("document.querySelector('.studio-chat-media>summary').click();true");await until("document.querySelector('.studio-chat-media').open");check(await evaluate("document.querySelectorAll('.studio-audio-player').length===1"),'reopen without reloading');
+ await evaluate("document.querySelector('.studio-chat-media>summary').click();true");await until("document.querySelector('.studio-chat-media').open");check(await evaluate("document.querySelectorAll('.studio-chat-media .studio-audio-player').length===1"),'reopen without reloading');
  check(errors.length===0,'no uncaught runtime errors');
  console.log(JSON.stringify({checks,errors,screenshots:temp}));
 }finally{

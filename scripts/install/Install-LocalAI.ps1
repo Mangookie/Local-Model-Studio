@@ -64,12 +64,13 @@ Step 'ComfyUI for GTX 1060' {
     }
 }
 & (Join-Path $root 'scripts\runtime\Start-LocalAI.ps1') -StartText
-$comfyModels=Join-Path $tools 'ComfyUI_windows_portable\ComfyUI\models'
+$comfyModels=Join-Path $models 'image-generation'
+$videoModels=Join-Path $models 'video-generation'
 Step 'Realistic Vision V6' { Download 'https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE/resolve/main/Realistic_Vision_V6.0_NV_B1.safetensors' (Join-Path $comfyModels 'checkpoints\Realistic_Vision_V6.0_NV_B1.safetensors') }
 Step 'DreamShaper 8' { Download 'https://huggingface.co/Lykon/DreamShaper/resolve/main/DreamShaper_8_pruned.safetensors' (Join-Path $comfyModels 'checkpoints\DreamShaper_8_pruned.safetensors') }
 Step 'SD 1.5 LCM LoRA' { Download 'https://huggingface.co/latent-consistency/lcm-lora-sdv1-5/resolve/main/pytorch_lora_weights.safetensors' (Join-Path $comfyModels 'loras\lcm-lora-sdv1-5.safetensors') }
 Step 'SD 1.5 VAE' { Download 'https://huggingface.co/stabilityai/sd-vae-ft-mse-original/resolve/main/vae-ft-mse-840000-ema-pruned.safetensors' (Join-Path $comfyModels 'vae\vae-ft-mse-840000-ema-pruned.safetensors') }
-Step 'AnimateDiff motion weights' { Download 'https://huggingface.co/guoyww/animatediff/resolve/9cfaa8a83b89eec48b4b0ee8c970e8b9f69f2089/mm_sd_v15_v2.safetensors' (Join-Path $comfyModels 'animatediff_models\mm_sd_v15_v2.safetensors') }
+Step 'AnimateDiff motion weights' { Download 'https://huggingface.co/guoyww/animatediff/resolve/9cfaa8a83b89eec48b4b0ee8c970e8b9f69f2089/mm_sd_v15_v2.safetensors' (Join-Path $videoModels 'animatediff_models\mm_sd_v15_v2.safetensors') }
 Step 'Real-ESRGAN' {
     $source=Join-Path $downloads 'realesrgan-windows.zip'
     $dest=Join-Path $tools 'realesrgan'
@@ -96,12 +97,21 @@ Step 'Audio dependencies' {
     & $python -m pip install faster-whisper soundfile
     if ($LASTEXITCODE -ne 0) { throw 'Audio dependencies failed' }
 }
+Step 'Offline OCR' { & (Join-Path $root 'app\install-ocr.ps1') }
 Step 'Whisper Small' {
-    $dir=Join-Path $models 'whisper-small'
+    $dir=Join-Path $models 'speech-recognition\whisper-small'
     foreach ($file in @('config.json','model.bin','tokenizer.json','vocabulary.txt')) { Download "https://huggingface.co/Systran/faster-whisper-small/resolve/main/$file" (Join-Path $dir $file) }
 }
-Step 'Silero Russian v5' { Download 'https://models.silero.ai/models/tts/ru/v5_ru.pt' (Join-Path $models 'silero-v5-ru.pt') }
-Step 'Qwen 3.8 27B Q2 K' { Download 'https://huggingface.co/bartowski/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q2_K.gguf' (Join-Path $models 'Qwen3.8-27B-Q2_K.gguf') }
+Step 'Whisper Base (fast calls)' {
+    $dir=Join-Path $models 'speech-recognition\whisper-base'
+    $revision='ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66'
+    $sizes=[ordered]@{'config.json'=2309;'model.bin'=145217532;'tokenizer.json'=2203239;'vocabulary.txt'=459861}
+    foreach($file in $sizes.Keys){$target=Join-Path $dir $file;Download "https://huggingface.co/Systran/faster-whisper-base/resolve/$revision/$file" $target;if((Get-Item -LiteralPath $target).Length -ne $sizes[$file]){throw 'Whisper Base file size differs from pinned release'}}
+    if((Get-FileHash -LiteralPath (Join-Path $dir 'model.bin') -Algorithm SHA256).Hash -ine 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9'){throw 'Whisper Base hash differs from pinned release'}
+    # The protected worker validates all four pinned files before loading Base.
+}
+Step 'Silero Russian v5' { Download 'https://models.silero.ai/models/tts/ru/v5_ru.pt' (Join-Path $models 'speech-synthesis\silero-v5-ru.pt') }
+Step 'Qwen 3.8 27B Q2 K' { Download 'https://huggingface.co/bartowski/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q2_K.gguf' (Join-Path $models 'language\Qwen3.8-27B-Q2_K.gguf') }
 Step 'Qwen3.8 import into Ollama' {
     & $ollamaExe create 'qwen3.8:27b-q2' -f (Join-Path $root 'local-ai\config\models\Qwen3.8.Modelfile')
     if ($LASTEXITCODE -ne 0) { throw 'Ollama GGUF import failed' }

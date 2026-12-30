@@ -15,6 +15,8 @@ test('voice API catalog exposes only complete packs and does not expose local pa
   await fs.writeFile(path.join(root,'app','speech-voices.json'),JSON.stringify(manifest));
   for(const p of manifest.packages)await fs.writeFile(path.join(root,'local-ai','models',p.file),'abc');
   const result=await speechVoiceOptions(root);
+  const category=path.join(root,'local-ai','models','speech-synthesis');await fs.mkdir(category);for(const p of manifest.packages)await fs.rename(path.join(root,'local-ai','models',p.file),path.join(category,p.file));assert.equal((await speechVoiceOptions(root)).total,152,'new grouped layout retains all voices');
+  const en=await speechVoiceOptions(root,"en");assert.equal(en.total,152);assert.equal(en.groups[2].voices[117].label,"English 118 · female");assert.equal(en.groups[2].voices[1].label,"English 002 · male");assert.deepEqual(en.groups.flatMap(g=>g.voices.map(v=>v.id)),result.groups.flatMap(g=>g.voices.map(v=>v.id)));
   assert.equal(result.total,152);assert.deepEqual(result.groups.map(g=>g.voices.length),[5,29,118]);
   assert.equal(result.groups[2].voices[117].id,'en_117');
   assert.equal(result.groups[2].voices[117].label,'Английский 118 · женский');
@@ -26,7 +28,7 @@ test('voice API catalog exposes only complete packs and does not expose local pa
   assert.deepEqual(result.groups[0].voices.filter(v=>['xenia','kseniya'].includes(v.id)).map(v=>v.label),['Ксения 1 · женский','Ксения 2 · женский']);
   assert.equal(result.groups[1].voices.find(v=>v.id==='ru_alexandr').label,'Александр · мужской');
   assert.ok(!JSON.stringify(result).includes('.pt'));assert.ok(!JSON.stringify(result).includes('sha256'));
-  await fs.writeFile(path.join(root,'local-ai','models',manifest.packages[2].file),'invalid length');
+  await fs.writeFile(path.join(category,manifest.packages[2].file),'invalid length');
   assert.equal((await speechVoiceOptions(root)).total,34);
  }finally{const actual=await fs.realpath(root);if(path.dirname(actual)===await fs.realpath(os.tmpdir())&&path.basename(actual).startsWith('studio-voice-catalog-test-'))await fs.rm(actual,{recursive:true,force:true})}
 });

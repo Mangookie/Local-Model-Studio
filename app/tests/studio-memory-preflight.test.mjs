@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 const app=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function listen(server){await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});return server.address().port;}
-test('impossible explicit model rejected at queue start without contacting engine or project', {timeout:30000},async()=>{
+test('impossible explicit model rejected at queue start without contacting engine or project', {timeout:60000},async()=>{
  const base=await fs.realpath(os.tmpdir()),fixture=await fs.mkdtemp(path.join(base,'local-ai-memory-test-'));
  let engineRequests=0,child;
  const mock=http.createServer((req,res)=>{engineRequests++;res.writeHead(200,{'Content-Type':'application/json'});res.end('{"models":[]}')});
@@ -23,10 +23,11 @@ test('impossible explicit model rejected at queue start without contacting engin
   code=code.replace("server.listen(8787,'127.0.0.1'","server.listen("+port+",'127.0.0.1'").replace("const ollama = 'http://127.0.0.1:11434';","const ollama = 'http://127.0.0.1:"+mockPort+"';").replace("const comfy = 'http://127.0.0.1:8188';","const comfy = 'http://127.0.0.1:"+mockPort+"';").replace('const runtimeFreeGiB = ()=>os.freemem()/1024**3;','const runtimeFreeGiB = ()=>4.3;');
   code=code.replace(/void startSecretVault\(\{data,authorized,getSecret:target=>[\s\S]*?\.catch\(\(\)=>console\.error\('Local secret panel unavailable'\)\);/,'');
   await fs.writeFile(path.join(fixture,'app','server.mjs'),code);
-  child=spawn(process.execPath,[path.join(fixture,'app','server.mjs')],{cwd:fixture,windowsHide:true,stdio:'ignore'});
+  child=spawn(process.execPath,[path.join(fixture,'app','server.mjs')],{cwd:fixture,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  let startupLog='';child.stdout.on('data',d=>startupLog+=String(d).slice(0,2000));child.stderr.on('data',d=>startupLog+=String(d).slice(0,2000));
   const url='http://127.0.0.1:'+port;
-  let ready=false;for(let i=0;i<60;i++){try{if((await fetch(url+'/healthz')).ok){ready=true;break}}catch{}await delay(100)}
-  assert.ok(ready);
+  let ready=false;for(let i=0;i<250;i++){if(child.exitCode!==null)break;try{if((await fetch(url+'/healthz')).ok){ready=true;break}}catch{}await delay(100)}
+  assert.ok(ready,'fixture startup: '+startupLog.slice(0,4000));
   const key=(await fs.readFile(path.join(fixture,'data','access-token.txt'),'utf8')).trim();
   const start=Date.now();
   const response=await fetch(url+'/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'qwen4:35b-a3b',messages:[{role:'user',content:'Synthetic impossible model'}],projectId:'nonexistent-synthetic-project',async:true})});

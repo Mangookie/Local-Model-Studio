@@ -1,6 +1,8 @@
-﻿param(
-    [Parameter(Mandatory)][ValidateSet('auto','plan','chat','image','edit','upscale','speech','transcription','video','interpolate','status','models','jobs','exchange','upload','save-result','projects','project-files','project-read','knowledge','file-library','library-upload','library-category')][string]$Task,
+param(
+    [Parameter(Mandatory)][ValidateSet('auto','plan','chat','image','edit','upscale','speech','transcription','video','interpolate','status','models','jobs','exchange','upload','save-result','projects','project-files','project-read','knowledge','file-library','library-upload','library-category','voice-profiles')][string]$Task,
     [string]$Prompt,
+    [string]$VoiceProfile,
+    [ValidateSet('auto','ru','en')][string]$SpeechLanguage='auto',
     [string]$Model='qwen3.5:4b',
     [string]$InputFile,
     [string]$SharedInputName,
@@ -77,6 +79,11 @@ if($Task -eq 'upload'){
     $result|ConvertTo-Json -Depth 5
     return
 }
+if($Task -eq 'voice-profiles'){
+    $voices=Invoke-RestMethod "$base/personas/voices" -Headers $headers
+    [pscustomobject]@{available=$voices.customAvailable;status=$voices.customStatus;voices=@($voices.custom)} | ConvertTo-Json -Depth 6
+    return
+}
 if($Task -eq 'save-result'){
     Save-ExchangeResult $ResultFile $JobId $ResultName | ConvertTo-Json -Depth 5
     return
@@ -85,6 +92,13 @@ if($SaveToExchange -and (-not $Wait -or $Task -eq 'plan')){throw 'SaveToExchange
 if($InputFile -and $SharedInputName){throw 'Choose either InputFile or SharedInputName, not both'}
 if ($Task -in @('chat','image','edit','speech','video') -and -not $Prompt) { throw 'Prompt is required' }
 $body=@{model=$Model;prompt=$Prompt;async=$true}
+if($VoiceProfile){
+    if($Task -ne 'speech'){throw 'VoiceProfile applies only to speech'}
+    $catalog=Invoke-RestMethod "$base/personas/voices" -Headers $headers
+    $matching=@($catalog.custom | Where-Object {$_.id -ceq $VoiceProfile -or $_.name -ceq $VoiceProfile})
+    if($matching.Count -ne 1 -or $matching[0].available -ne $true){throw 'Custom voice unavailable; run Task voice-profiles'}
+    $body.model='chatterbox-onnx';$body.speechEngine='custom';$body.voice=$matching[0].id;$body.language=$SpeechLanguage;$body.historyScope='chat';$body.safeMode=$true
+}
 if($ProjectId){
     if($Task -notin @('auto','plan','chat') -or ($Task -in @('auto','plan') -and $Intent -notin @('auto','chat','code'))){throw 'Project context applies to chat/code models'}
     $body.projectId=$ProjectId

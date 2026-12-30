@@ -1,0 +1,16 @@
+studio_categories:
+  base_path: ../models
+  is_default: true
+  checkpoints: image-generation/checkpoints
+  loras: image-generation/loras
+  vae: image-generation/vae
+  text_encoders: image-generation/text_encoders
+  diffusion_models: image-generation/diffusion_models
+  clip: image-generation/clip
+  clip_vision: vision/clip_vision
+  controlnet: image-generation/controlnet
+  embeddings: image-generation/embeddings
+  upscale_models: image-enhancement/upscale_models
+  animatediff_models: video-generation/animatediff_models
+  animatediff_motion_lora: video-generation/animatediff_motion_lora
+  frame_interpolation: video-enhancement/frame_interpolation

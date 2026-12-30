@@ -65,3 +65,16 @@ test('coincident create and revoke are serialized; damaged registry fails closed
  const broken=await make();assert.equal(auth(broken,devices[0].value.key),null);await assert.rejects(call(broken,'GET','/v1/devices'),e=>e.status===503);
 });
 
+
+test('companion key scope is immutable and survives restart',async t=>{
+ const {access,make,call,folder}=await fixture(t);
+ const row=await call(access,'POST','/v1/devices',{name:'Browser',kind:'browser-companion'});
+ const {key,device}=row.value;
+ assert.equal(device.scope,'companion');assert.deepEqual(auth(access,key),{type:'companion',id:device.id});
+ await access.flush();assert.ok(!(await fs.readFile(path.join(folder,'devices.json'),'utf8')).includes(key));
+ await assert.rejects(call(access,'PATCH','/v1/devices/'+device.id,{name:'Browser',kind:'desktop'}),e=>e.status===400);
+ const normal=await call(access,'POST','/v1/devices',{name:'PC',kind:'desktop'});
+ await assert.rejects(call(access,'PATCH','/v1/devices/'+normal.value.device.id,{name:'PC',kind:'browser-companion'}),e=>e.status===400);
+ const restarted=await make();assert.deepEqual(auth(restarted,key),{type:'companion',id:device.id});await restarted.flush();
+ await call(restarted,'DELETE','/v1/devices/'+device.id);assert.equal(auth(restarted,key),null);
+});

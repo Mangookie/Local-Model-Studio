@@ -19,7 +19,7 @@ test('project import, shared rules and bounded context', {timeout:240000}, async
   const put=(u,v)=>call(u,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(v)});
   const upload=(id,rel,text)=>call('/v1/projects/upload?project='+id+'&path='+encodeURIComponent(rel),{method:'POST',headers:{'content-type':'application/octet-stream'},body:text});
   try{
-    assert.deepEqual(await call('/v1/projects'),{status:200,projects:[]});
+    assert.deepEqual(await call('/v1/projects'),{status:200,projects:[],inactiveProjectIds:[]});
     const p=await post('/v1/projects/create',{name:'Demo'});assert.equal(p.status,201);const id=p.id;
     const other=await post('/v1/projects/create',{name:'Other'});assert.equal(other.status,201);
     assert.equal((await call('/v1/projects')).projects.length,2);
@@ -88,8 +88,10 @@ test('project import, shared rules and bounded context', {timeout:240000}, async
     const interrupted=await call('/v1/projects/read?project='+id+'&path=..%2Fother.txt');assert.equal(interrupted.status,400);
     assert.ok(!(await fs.readdir(filesDir)).some(x=>x.startsWith('.studio-')&&x.endsWith('.tmp')));assert.ok(await fs.stat(path.join(p.workspaceLocation,'Data','Skills','format.json')));
     assert.equal((await post('/v1/projects/remove',{project:id,expectedRevision:0})).status,200);
+    const inactive=await call('/v1/projects');assert.equal(inactive.status,200);assert.deepEqual(inactive.inactiveProjectIds,[id]);assert.ok(!inactive.projects.some(p=>p.id===id));
     assert.equal((await call(scoped)).status,409);
     assert.equal((await post('/v1/projects/restore',{project:id,expectedRevision:1})).status,200);
+    const restored=await call('/v1/projects');assert.equal(restored.status,200);assert.deepEqual(restored.inactiveProjectIds,[]);assert.ok(restored.projects.some(p=>p.id===id));
     assert.equal((await call(scoped)).revision,2);
   }finally{
     await new Promise(resolve=>server.close(resolve));

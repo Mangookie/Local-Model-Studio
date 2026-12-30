@@ -49,6 +49,8 @@ test('real HTTP gateway routes, project/context, history and file exchange work 
     const mockPort=await listen(mock);
     const guard=http.createServer();const port=await listen(guard);await new Promise(r=>guard.close(r));
     await fs.mkdir(path.join(fixture,'app','public'),{recursive:true});
+    await fs.mkdir(path.join(fixture,'docs'),{recursive:true});
+    for(const n of ['USER-GUIDE.md','USER-GUIDE.en.md'])await fs.copyFile(path.join(path.dirname(app),'docs',n),path.join(fixture,'docs',n));
     await fs.mkdir(path.join(fixture,'Files To(or)Frow Local Model','To Local Model'),{recursive:true});
     await fs.mkdir(path.join(fixture,'Files To(or)Frow Local Model','From Local Model'),{recursive:true});
     await fs.mkdir(path.join(fixture,'Files To(or)Frow Local Model','Files'),{recursive:true});
@@ -79,6 +81,12 @@ test('real HTTP gateway routes, project/context, history and file exchange work 
     for(const route of ['/projects.js','/projects.css','/hooks.js','/hooks.css','/favicon.svg','/files-vault.js','/files-vault.css','/theme-init.js','/manrope-variable.ttf','/manrope-OFL.txt'])assert.ok((await request(route,{auth:false})).length>0);
     for(const route of ['/v1/projects','/v1/knowledge','/v1/hooks','/v1/chat-history','/v1/exchange','/v1/file-library'])await request(route,{auth:false,expected:401});
     const hooks=await request('/v1/hooks');assert.ok(Array.isArray(hooks.hooks));assert.ok(hooks.providers.length>=2);
+    await request('/v1/language',{auth:false,expected:401});
+    assert.deepEqual(await request('/v1/language'),{language:null,configured:false,canChoose:true,default:'en'});
+    const selected=await request('/v1/language',{method:'POST',body:{language:'ru'}});assert.equal(selected.language,'ru');assert.equal(selected.migration.created,6);
+    assert.deepEqual(await request('/v1/language'),{language:'ru',configured:true,canChoose:false,default:'en'});
+    await request('/v1/language',{method:'POST',body:{language:'en'},expected:409});
+    assert.equal((await request('/v1/guide')).text,await fs.readFile(path.join(fixture,'docs','USER-GUIDE.md'),'utf8'));
     const initial=await request('/v1/chat-history');assert.equal(initial.revision,0);
     const p0=await request('/v1/projects');assert.deepEqual(p0.projects,[]);
     const proj=await request('/v1/projects/create',{method:'POST',body:{name:'Synthetic fixture'},expected:201});

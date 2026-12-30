@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {comfyModelDirectories} from './model-layout.mjs';
 
 const GiB=1024**3, MAX=128;
 function fail(status,message){return Object.assign(new Error(message),{status});}
@@ -55,14 +56,18 @@ export async function scanOllamaModels(root){
   return results;
 }
 export async function scanImageModels(root){
-  const base=path.join(root,'local-ai','tools','ComfyUI_windows_portable','ComfyUI','models','checkpoints');
-  const rows=[];
-  for(const entry of (await dirs(base)).slice(0,MAX)){
-    if(!entry.isFile()||entry.isSymbolicLink())continue;
-    try{const id=normalizeImageModel(entry.name),st=await fileSafe(path.join(base,id));if(st)rows.push({name:id,kind:'image',size:modelSize(st.size),bytes:st.size});}catch{}
+  const rows=[],seen=new Set();
+  for(const base of comfyModelDirectories(root,'checkpoints')){
+    try{if(!pathEqual(await fs.realpath(base),base))continue}catch{continue}
+    for(const entry of (await dirs(base)).slice(0,MAX)){
+      if(rows.length>=MAX)return rows;
+      if(!entry.isFile()||entry.isSymbolicLink())continue;
+      try{const id=normalizeImageModel(entry.name),k=id.toLowerCase(),st=await fileSafe(path.join(base,id));if(st&&pathEqual(await fs.realpath(path.join(base,id)),path.join(base,id))&&!seen.has(k)){seen.add(k);rows.push({name:id,kind:'image',size:modelSize(st.size),bytes:st.size})}}catch{}
+    }
   }
   return rows;
 }
+
 function cleanText(value,max,fallback=''){
   if(value===undefined||value===null||value==='')return fallback;
   if(typeof value!=='string'||value.trim().length>max||/[\u0000-\u001f\u007f]/.test(value))throw fail(400,'Некорректное название или описание.');

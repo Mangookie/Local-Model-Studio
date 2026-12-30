@@ -1,0 +1,118 @@
+*{box-sizing:border-box}[hidden]{display:none!important}:root{color-scheme:dark;--bg:#251d18;--panel:#302720;--muted:#c0aa98;--text:#f8eadd;--accent:#dda78d;--border:#5d493c}body{margin:0;padding:16px;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}.popup{width:auto;min-width:0;min-height:0}.options{max-width:680px;margin:0 auto;padding:24px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:14px}h1{font-size:19px;line-height:1.2;margin:0}h2{font-size:14px;margin:0 0 7px}p{margin:6px 0}.card{padding:12px;margin:0 0 10px;background:var(--panel);border:1px solid var(--border);border-radius:14px;min-width:0}.row.wrap{flex-wrap:wrap;justify-content:flex-start}.muted,small,header p{font-size:11px;color:var(--muted);overflow-wrap:anywhere}.badge{color:var(--muted);font-size:11px}.row button{flex:1}.row button.ghost{flex:none}.primary{background:var(--accent);border-color:var(--accent);color:#211b17;font-weight:650}.primary:hover:not(:disabled){background:#efbfa8}.ghost{background:transparent}button,input,textarea{font:inherit;color:var(--text);border:1px solid var(--border);border-radius:9px;background:#392d25;padding:8px 10px;min-width:0}button{cursor:default;font-weight:600;transition:background .16s ease,border .16s ease}button:hover:not(:disabled){border-color:var(--accent);background:#493629}button:disabled{opacity:.5}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}textarea,input[type=url],input[type=password]{background:#211b17;width:100%;margin:4px 0 9px}textarea{resize:vertical;min-height:64px}.log{max-height:160px;min-height:36px;overflow:auto;display:grid;align-content:start;gap:7px;overscroll-behavior:contain}.message{border-radius:10px;padding:8px;background:#3c3028;overflow-wrap:anywhere;white-space:pre-wrap}.message.user{background:#513b30;justify-self:end;max-width:95%}.message.assistant{justify-self:stretch}.check{font-size:11px;color:var(--muted);display:flex;align-items:start;gap:6px;margin-bottom:8px}.check input{accent-color:var(--accent)}.preview{border:1px solid var(--border);border-radius:10px;padding:8px;display:grid;gap:7px;margin-top:8px}.preview img{width:100%;max-height:150px;object-fit:contain;background:#211b17;border-radius:6px}.chip{margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;background:#403128;border-radius:8px;padding:6px;font-size:11px}.chip button{padding:3px 6px}.error{color:#ffb7a9}#status{font-size:11px;overflow-wrap:anywhere}.sites{display:grid;gap:6px}.site-row{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#3a2d24;border-radius:9px;padding:8px}.site-row span{overflow-wrap:anywhere;min-width:0}.site-row button{flex:none}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+details summary{font-weight:650;cursor:default;margin-bottom:8px}input[type=text]{width:100%;margin:4px 0 9px;background:#211b17}#planner-preview-text{font:11px/1.45 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto;margin:0}#planner-status{font-size:11px}
+/* Chrome sizes action popups from the intrinsic document width. Do not use
+   max-width:100vw here: at first layout that can feed back a tiny viewport. */
+html.extension-popup{width:420px;min-width:420px;max-width:none;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#72594b transparent;background:var(--bg)}
+body.popup{margin:0;width:100%;min-width:0;max-width:none;padding:14px 16px 10px;font-size:13px;overflow-x:hidden}
+.popup .popup-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;margin-bottom:12px}
+.popup-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.popup-brand>img{image-rendering:pixelated;flex:0 0 32px;width:32px;height:32px}
+.popup-brand>div{min-width:0}
+.popup h1{font-size:17px;font-weight:700;letter-spacing:-.3px;white-space:normal}
+.popup #connection{margin:3px 0 0;line-height:1.35;overflow-wrap:anywhere}
+.popup #options{min-height:35px;padding:7px 10px;white-space:nowrap;align-self:center}
+.popup .card{padding:12px;border-radius:12px;margin-bottom:10px;background:var(--panel)}
+.popup .site-header{align-items:center;gap:8px;min-width:0}
+.popup .site-header strong{font-size:13px;min-width:0}
+.popup .badge{flex:0 0 auto;padding:3px 7px;border-radius:999px;border:1px solid var(--border);font-size:10px;white-space:nowrap}
+.popup .badge.is-allowed{color:#d1e4c4;border-color:#637556;background:#343e2c}
+.popup #site-origin{margin:7px 0 11px;font-size:11px;overflow-wrap:anywhere}
+.popup .action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0}
+.popup .action-grid>button,.popup .row>button{width:100%;min-width:0;min-height:37px;white-space:normal;overflow-wrap:normal;word-break:normal;padding:7px 8px;line-height:1.25;font-size:12px}
+.popup .row{min-width:0}
+.popup .row>button.ghost{flex:1}
+.popup .secondary-actions{margin-top:7px}
+.popup .secondary-actions button{font-weight:550}
+.popup .site-note{margin:9px 0 4px;line-height:1.4}
+.popup .site-help{font-size:11px;color:var(--muted)}
+.popup .site-help summary{margin:0;cursor:pointer;color:var(--accent);font-weight:550}
+.popup .site-help[open] summary{margin-bottom:5px}
+.popup .log{max-height:160px;min-height:0}
+.popup .message{padding:8px 10px;font-size:12px;line-height:1.4}
+.popup .check{align-items:center;font-size:11px}
+.popup .check input{flex:0 0 auto}
+.popup textarea{margin:8px 0;min-height:70px;max-height:200px;resize:vertical;display:block}
+.popup .composer-actions #cancel:not([hidden]){grid-column:1/-1}
+.popup .preview,.popup .chip{min-width:0;overflow-wrap:anywhere}
+.popup #status:empty,.popup #planner-status:empty{display:none}
+.popup #status,.popup #planner-status{margin:8px 0 0;line-height:1.4}
+.popup details.card:not([open])>summary{margin:0}
+.popup details.card>summary{cursor:pointer}
+.options label{display:block;min-width:0}
+.options .row.wrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.options .row.wrap>button{min-height:39px;min-width:0}
+.options .site-row{min-width:0}
+@media(max-width:480px){body.options{padding:14px}.options .row.wrap{grid-template-columns:1fr}.options .site-row{flex-wrap:wrap}}
+
+/* Two compact views; conversation scrolls internally. */
+html.extension-popup{height:540px;min-height:540px;max-height:540px;overflow:hidden;border-radius:16px}
+body.popup{height:540px;max-height:540px;overflow:hidden;display:flex;flex-direction:column;gap:8px;padding:12px 13px 10px}
+.popup .popup-head{margin:0;gap:10px;flex:none}
+.popup-brand .brand-mark{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;color:var(--accent);border:1px solid var(--border);border-radius:11px;background:var(--panel)}
+.popup .site-card{flex:none;padding:10px;margin:0}
+.popup .site-header{line-height:1.25}
+.popup #site-origin{margin:5px 0 8px;line-height:1.25}
+.popup .secondary-actions{margin-top:5px}
+.popup .action-grid{gap:6px}
+.popup .action-grid>button,.popup .row>button{min-height:34px}
+.popup .site-mode{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:8px;min-width:0}
+.popup .site-mode button{font-size:11px;padding:5px 7px;min-height:28px;flex:0 0 auto}
+.popup .site-mode small{font-size:10px;line-height:1.25;text-align:right}
+.popup-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:3px;border:1px solid var(--border);background:#211b17;border-radius:10px;flex:none}
+.popup-tabs button{border:0;background:transparent;min-height:30px;padding:5px 8px;font-size:12px;color:var(--muted)}
+.popup-tabs button[aria-pressed=true]{background:var(--panel);color:var(--text);box-shadow:inset 0 0 0 1px var(--border)}
+.popup .dialog-card,.popup .planner-card{flex:1;min-height:0;min-width:0;margin:0;display:flex;flex-direction:column;gap:6px;overflow:auto;scrollbar-width:thin}
+.popup .dialog-card{padding:10px}
+.popup .log{flex:1;min-height:24px;max-height:none;overflow:auto}
+.popup #turn-form{flex:none}
+.popup textarea{margin:4px 0 6px;min-height:58px;max-height:90px;resize:none;font-size:12px}
+.popup .check{margin-bottom:6px}
+.popup .message{padding:7px 8px}
+.popup .dialog-card:has(#preview:not([hidden])) .log,.popup .dialog-card:has(#preview:not([hidden])) #turn-form{display:none}
+.popup #preview{margin:0;min-height:0;flex:1;overflow:auto}
+.popup .preview img{max-height:110px}
+.popup .chip{flex:none;margin:0}
+.popup #status,.popup #planner-status{flex:none;margin:0}
+.popup .planner-card{padding:10px}
+.popup .planner-card h2,.popup .planner-card p{margin:0}
+.popup .planner-card input,.popup .planner-card textarea{margin:3px 0 2px}
+.popup .planner-card #planner-preview{margin:0;min-height:0;overflow:auto}
+.popup .planner-card #planner-preview-text{max-height:65px}
+
+.popup .planner-card:has(#planner-preview:not([hidden]))>label,.popup .planner-card:has(#planner-preview:not([hidden]))>.muted,.popup .planner-card:has(#planner-preview:not([hidden]))>#planner-review{display:none}
+.popup .planner-card>#planner-preview:not([hidden]){flex:1;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden}
+.popup .planner-card #planner-preview-text{flex:1;max-height:none;min-height:0;overflow:auto}
+.popup .planner-card #planner-preview .row{flex:none}
+
+.options .privacy-notice a,.options section a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}.options .privacy-notice{border:1px solid var(--border);border-radius:8px;padding:10px;line-height:1.55}.options section p{line-height:1.55}
+.rounded-popup{border-radius:18px;background:var(--bg)}.rounded-popup .card{border-radius:16px}.panel-launcher .row{margin:8px 0}.panel-launcher button{flex:1 1 28%}
+
+.popup .panel-launcher{display:grid;gap:4px;padding:3px}.popup .panel-launcher .row{margin:0}.popup .panel-launcher small{font-size:10px}.popup .panel-launcher button{padding:5px 7px;font-size:11px}
+
+
+/* Chrome-internal pages cannot host injected elements. The pinned action
+   offers the same five-sector companion menu, without replacing New Tab. */
+html.extension-popup[data-protected-tab=true]{height:470px;min-height:470px;max-height:470px}
+html[data-protected-tab=true] body.popup{height:470px;max-height:470px;gap:8px}
+.popup .protected-tools{flex:1;min-height:0;margin:0;padding:10px 12px;display:flex;flex-direction:column;align-items:stretch;gap:5px;border-radius:16px}
+.protected-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.protected-top strong{font-size:13px;font-weight:650}
+.protected-badge{border:1px solid var(--border);border-radius:999px;padding:3px 7px;color:var(--muted);font-size:10px;white-space:nowrap}
+.protected-ring-wrap{position:relative;width:210px;height:210px;flex:none;margin:1px auto}
+#protected-ring{display:block;width:100%;height:100%;overflow:visible}
+.protected-sector{cursor:pointer;outline:none}
+.protected-sector .slice{fill:#49392e;stroke:#846552;stroke-width:1.15;transition:fill .17s ease,stroke .17s ease}
+.protected-sector .ring-icon{stroke:#f8eadd;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none}
+.protected-sector:hover .slice,.protected-sector:focus-visible .slice{fill:#6c4b38;stroke:#efbaa1;stroke-width:2}
+.protected-sector[aria-disabled=true]{cursor:default;opacity:.46}
+.protected-sector[aria-pressed=true] .slice{fill:#395746;stroke:#8dc49f}
+.protected-sector[data-mode=voice][aria-pressed=true] .slice{fill:#8c3834;stroke:#f3a198}
+.protected-avatar{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:67px;height:67px;border:1px solid #6c5244;border-radius:50%;background:#30251f;display:grid;place-items:center;pointer-events:none}
+.protected-avatar img,.protected-avatar svg{width:53px;height:53px;object-fit:contain;image-rendering:pixelated}
+.protected-tools #protected-hint{margin:0;text-align:center;line-height:1.35;font-size:11px}
+.protected-tools #protected-open-studio{min-height:36px;margin-top:3px;font-size:12px}
+#protected-status{margin:0;text-align:center;min-height:13px;font-size:10px;color:var(--muted)}
+#protected-status.error{color:#ffb7a9}
+@media(prefers-reduced-motion:reduce){.protected-sector .slice{transition:none}}
+
+.protected-avatar.is-call-active{border-color:#cf746c;box-shadow:0 0 0 4px #a83e3826}.protected-tools .call-state{margin:0;text-align:center;padding:4px 8px;border:1px solid #6d5549;border-radius:20px;color:#dba994;font-size:11px;line-height:1.35}.protected-tools .call-state.is-error{color:#ffb7a9;border-color:#9c5449}

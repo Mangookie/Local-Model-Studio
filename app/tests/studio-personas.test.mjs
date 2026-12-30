@@ -60,3 +60,33 @@ test('new pixel characters preserve encrypted profile settings and reject unknow
   assert.equal((await req('GET','/personas')).value.revision,5);
  }finally{const actual=await fs.realpath(root);assert.equal(path.dirname(actual),await fs.realpath(os.tmpdir()));assert.ok(path.basename(actual).startsWith('studio-personas-unit-'));await fs.rm(actual,{recursive:true,force:true})}
 });
+
+test('six-state persona package import is atomic, bounded, authenticated by route and survives restart',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-personas-unit-'));
+ try{
+  const req=fixture(root),assets=Object.fromEntries(['idle','thinking','working','success','error','recording'].map(k=>[k,png]));
+  const good={op:'createImported',revision:0,name:'Package test',size:80,assets};
+  assert.equal((await req('POST','/personas/change',good)).status,400);
+  assert.equal((await req('POST','/personas/import',{...good,assets:{...assets,extra:png}})).status,400);
+  assert.equal((await req('POST','/personas/import',{...good,assets:{...assets,error:'!!!!'}})).status,400);
+  assert.equal((await req('POST','/personas/import',{...good,assets:{...assets,recording:Buffer.from('<svg></svg>').toString('base64')}})).status,400);
+  assert.equal((await req('POST','/personas/import',{...good,size:200})).status,400);
+  assert.equal((await req('GET','/personas')).value.revision,0);await assert.rejects(fs.stat(path.join(root,'agent-personas')),{code:'ENOENT'});
+  const saved=await req('POST','/personas/import',good);assert.equal(saved.status,200);assert.equal(saved.value.revision,1);const id=saved.value.activeId,p=saved.value.profiles.find(x=>x.id===id);
+  assert.notEqual(id,'default');assert.equal(p.name,'Package test');assert.equal(p.size,80);assert.equal(p.builtin,'pixelBot');assert.deepEqual(Object.keys(p.assets).sort(),Object.keys(assets).sort());assert.ok(Object.values(p.assets).every(x=>x.id&&x.data===undefined));
+  assert.equal((await req('POST','/personas/import',good)).status,409);assert.equal((await req('GET','/personas')).value.profiles.length,2);
+  const fresh=fixture(root),again=await fresh('GET','/personas');assert.equal(again.value.activeId,id);assert.equal(again.value.revision,1);const data=await fresh('GET','/personas/asset?profile='+id+'&action=recording&id='+p.assets.recording.id);assert.deepEqual(data.bytes,Buffer.from(png,'base64'));
+  assert.equal((await req('POST','/personas/import',{op:'delete',revision:1,profile:id,confirm:true})).status,400);assert.equal((await req('GET','/personas')).value.profiles.length,2);
+ }finally{const actual=await fs.realpath(root);assert.equal(path.dirname(actual),await fs.realpath(os.tmpdir()));assert.ok(path.basename(actual).startsWith('studio-personas-unit-'));await fs.rm(actual,{recursive:true,force:true})}
+});
+test('rules follow the current profile name, stay isolated and encrypted',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-personas-unit-'));
+ try{
+  const req=fixture(root);let r=await req('GET','/personas');assert.match(r.value.profiles[0].baseRules,/Исполнитель/);
+  r=await req('POST','/personas/change',{op:'create',revision:0,name:'Лиса',builtin:'pixelFox'});const id=r.value.activeId;
+  r=await req('POST','/personas/change',{op:'update',revision:1,profile:id,changes:{rules:'Говори спокойно',name:'Фокс'}});assert.equal(r.status,200);assert.match(r.value.profiles.find(p=>p.id===id).baseRules,/Фокс/);assert.doesNotMatch(r.value.profiles.find(p=>p.id===id).baseRules,/Лиса/);assert.equal(r.value.profiles.find(p=>p.id==='default').rules,'');
+  const backend=createPersonas({dataDirectory:root,json:(_,status,value)=>({status,value}),body:req=>req.input});assert.match(await backend.activeRules(),/Фокс.*[\s\S]*Говори спокойно/);assert.doesNotMatch(await backend.activeRules({includeCustom:false}),/Говори спокойно/);assert.ok(!(await fs.readFile(path.join(root,'agent-personas','profiles.enc'))).includes(Buffer.from('Говори спокойно')));
+  assert.equal((await req('POST','/personas/change',{op:'update',revision:2,profile:id,changes:{rules:'x'.repeat(801)}})).status,400);
+  await req('POST','/personas/change',{op:'select',revision:2,profile:'default'});assert.match(await backend.activeRules(),/Исполнитель/);assert.doesNotMatch(await backend.activeRules(),/Говори спокойно/);
+ }finally{const actual=await fs.realpath(root);assert.equal(path.dirname(actual),await fs.realpath(os.tmpdir()));assert.ok(path.basename(actual).startsWith('studio-personas-unit-'));await fs.rm(actual,{recursive:true,force:true})}
+});

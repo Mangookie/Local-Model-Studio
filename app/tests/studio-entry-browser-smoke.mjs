@@ -19,6 +19,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1'),p=url.pathname;
  const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
+ if(p==='/v1/auth/session'){if(req.method==='POST' && req.headers.authorization==='Bearer fixture-session'){res.setHeader('Set-Cookie','__Secure-studio_session=fixture-session; Path=/v1; HttpOnly; Secure; SameSite=Strict; Max-Age=7776000');return reply(200,{authenticated:true,role:'owner',remembered:true})}if(req.method==='GET')return reply(200,{authenticated:!!req.headers.cookie?.includes('__Secure-studio_session=fixture-session'),role:'owner',remembered:true});return reply(200,{authenticated:false})}
  if(p==='/v1/models'){await wait(850);if(mode==='offline')return reply(503,{error:'fixture offline'});if(mode==='invalid')return reply(401,{error:'fixture invalid'});return reply(200,{data:[]})}
  if(p==='/v1/system/status')return reply(200,{gpu:null,ram:{used:4000000000,total:16000000000},models:0,total:0,queue:0,running:false});
  if(p==='/v1/jobs')return reply(200,[]);
@@ -64,7 +65,8 @@ try{
  mode='ok';await evaluate("document.querySelector('#startup-retry').click();true");
  await until("document.documentElement.dataset.boot==='ready'&&document.querySelector('#shell').dataset.page==='image'");
  check(await evaluate("document.querySelector('#login').classList.contains('hidden')"),'retry opens original section');
- await evaluate("window.__returnFocus=document.querySelector('#studio-nav-group-media');__returnFocus.focus();if(document.activeElement!==__returnFocus)throw Error('Fixture launch control did not receive focus');window.__confirmed=null;confirmAction('Тест подтверждения','Только искусственные данные').then(v=>window.__confirmed=v);true");
+ await evaluate("const toggle=document.querySelector('#studio-nav-group-media');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();true");await until("document.querySelector('#studio-nav-group-media')?.getAttribute('aria-expanded')==='true'");
+ await evaluate("window.__returnFocus=document.querySelector('button[data-page=image]');__returnFocus.focus();if(document.activeElement!==__returnFocus)throw Error('Fixture launch control did not receive focus');window.__confirmed=null;confirmAction('Тест подтверждения','Только искусственные данные').then(v=>window.__confirmed=v);true");
  await until("document.querySelector('.confirm-card')&&document.activeElement.textContent==='Отмена'");
  check(await evaluate("(()=>{const d=document.querySelector('.confirm-card');return document.getElementById(d.getAttribute('aria-labelledby')).textContent==='Тест подтверждения'&&document.getElementById(d.getAttribute('aria-describedby')).textContent==='Только искусственные данные'})()"),'confirmation accessible name and description');
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:8});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:8});
@@ -175,7 +177,7 @@ try{
  check(await evaluate("!sessionStorage.getItem('localAIKey')&&JSON.parse(sessionStorage.getItem('localAIChatHistory.v2')||'[]').some(c=>c.id==='audit-entry'&&c.messages.some(m=>m.content==='Audit marker 42')&&c.draft==='Unsaved test draft')"),'invalid key clears credential only');
  mode='ok';await evaluate("document.querySelector('#key').value='fixture-session';document.querySelector('#login-form').requestSubmit();true");
  await until("document.querySelector('#shell').dataset.page==='image'&&!document.querySelector('#shell').classList.contains('hidden')");
- check(await evaluate("sessionStorage.getItem('localAIKey')==='fixture-session'"),'reauth restores original page');
+ check(await evaluate("sessionStorage.getItem('localAIKey')===null&&localStorage.getItem('studioRememberedLoginV1')==='1'&&!document.cookie.includes('__Secure-studio_session')"),'reauth restores original page');
  check(errors.length===0,'no uncaught runtime errors');
  console.log(JSON.stringify({checks,errors,screenshots:temp}));
 }finally{

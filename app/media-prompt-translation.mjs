@@ -1,6 +1,6 @@
 // Text-to-media CLIP generators are primarily English-trained. Translate only
 // when a Cyrillic fragment exists outside a literal quoted sign/caption.
-const EN_MEDIA=new Set(['Realistic_Vision_V6.0_NV_B1.safetensors','DreamShaper_8_pruned.safetensors','animatediff']);
+const EN_MEDIA=new Set(['Realistic_Vision_V6.0_NV_B1.safetensors','DreamShaper_8_pruned.safetensors','sd15-onnx-dml','animatediff']);
 const cyr=/[\u0400-\u052f]/u;
 const unquoted=s=>s.replace(/"[^"\n]*"|'[^'\n]*'|«[^»\n]*»|“[^”\n]*”/gu,'');
 export const needsEnglish=(model,text)=>EN_MEDIA.has(model)&&typeof text==='string'&&cyr.test(unquoted(text).trim()||text);

@@ -1,0 +1,54 @@
+.persona-creation-dialog{box-sizing:border-box;width:min(940px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);margin:auto;padding:0;border:1px solid var(--border);border-radius:24px;color:var(--text);background:var(--panel);box-shadow:0 24px 80px #0005;overflow:auto;overscroll-behavior:contain}
+.persona-creation-dialog::backdrop{background:#0007;backdrop-filter:blur(4px)}
+.persona-creation-dialog [hidden]{display:none!important}.persona-creation-inner{display:grid;gap:14px;padding:24px;min-width:0}
+.persona-creation-head,.persona-creation-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.persona-creation-head h2{margin:5px 0;font-size:clamp(23px,3vw,34px);line-height:1.15}.persona-creation-head p{margin:6px 0}.persona-creation-kicker{font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--accent)}
+.persona-creation-close{width:37px;min-width:37px;height:37px;padding:0!important;line-height:1;font-size:24px}
+.persona-creation-description-block{padding:14px;border:1px solid var(--border);border-radius:16px;background:var(--panel-2)}
+.persona-creation-description-block p,.persona-creation-panel p{margin:7px 0 0}.persona-creation-description,.persona-creation-prompt{width:100%;box-sizing:border-box;resize:vertical;min-width:0}
+.persona-creation-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.persona-creation-choice{height:auto;min-width:0;display:grid;gap:6px;justify-content:start;text-align:left;white-space:normal!important;border:1px solid var(--border)!important;background:var(--panel-2)!important;color:var(--text)!important;padding:14px!important;border-radius:16px!important}
+.persona-creation-choice span{color:var(--muted);font-size:12px}.persona-creation-choice[aria-selected=true]{border-color:var(--accent)!important;background:var(--accent-soft)!important;box-shadow:inset 0 0 0 1px var(--accent)}
+.persona-creation-external{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:12px;align-items:start}
+.persona-creation-panel{min-width:0;display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:17px;background:var(--panel-2)}
+.persona-creation-panel h3{margin:3px 0;font-size:16px}.persona-creation-panel-head{align-items:center;flex-wrap:wrap}
+.persona-creation-prompt{min-height:145px;font:11px/1.5 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap}
+.persona-creation-meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,.4fr);gap:8px}
+.persona-creation-rows{display:grid;gap:6px}.persona-creation-row{min-width:0;display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;gap:7px;align-items:center;padding:5px 6px;border:1px solid var(--border);background:var(--panel);border-radius:10px}
+.persona-creation-row strong,.persona-creation-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.persona-creation-row small{font-size:10px}
+.persona-creation-thumb{width:34px;height:34px;border-radius:7px;border:1px dashed var(--border);display:grid;place-items:center;overflow:hidden}.persona-creation-thumb img{width:100%;height:100%;object-fit:contain}
+.persona-creation-row button{min-width:0;padding:5px 7px!important;font-size:11px;min-height:28px}.persona-creation-panel .persona-button{white-space:normal;min-width:0}.persona-creation-local{display:grid;gap:10px;min-width:0}.persona-creation-local .persona-generator{margin:0;min-width:0}.persona-creation-local-note{margin:0;color:var(--muted);font-size:13px}
+.persona-creation-dialog .persona-status{margin:0;min-height:18px;overflow-wrap:anywhere}
+@media(max-width:720px){.persona-creation-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:17px}.persona-creation-inner{padding:12px;gap:10px}.persona-creation-external{grid-template-columns:minmax(0,1fr)}.persona-creation-choice{padding:9px!important}.persona-creation-panel{padding:10px}.persona-creation-description-block{padding:9px}}
+@media(max-width:360px){.persona-creation-choices{grid-template-columns:minmax(0,1fr)}.persona-creation-meta{grid-template-columns:minmax(0,1fr)}.persona-creation-inner{padding:9px}.persona-creation-panel{padding:8px}}
+@media(prefers-reduced-motion:no-preference){.persona-creation-dialog[open]{animation:persona-create-enter .18s ease-out both}@keyframes persona-create-enter{from{opacity:0;transform:translateY(5px) scale(.99)}to{opacity:1;transform:none}}}
+.persona-creation-confirm{box-sizing:border-box;width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:20px;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:16px}.persona-creation-confirm::backdrop{background:#0007}.persona-creation-confirm p{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.persona-creation-local .persona-gen-fields>.persona-field:has(.persona-gen-details){display:none!important}
+
+/* The entire dialog is viewport-bounded. Only its body scrolls; the title and
+   close button cannot be scrolled off the screen by autofocus or wheel use. */
+.persona-creation-dialog[open]{position:fixed;inset:0;display:flex;flex-direction:column;width:min(1020px,calc(100vw - 32px));height:min(860px,calc(100dvh - 32px));max-height:calc(100dvh - 32px);max-width:calc(100vw - 32px);margin:auto;padding:0;overflow:hidden;animation:none!important}
+.persona-creation-dialog .persona-creation-inner{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;max-height:100%;padding:0;gap:0;overflow:hidden}
+.persona-creation-dialog .persona-creation-head{flex:0 0 auto;align-items:center;margin:0;padding:16px 21px 14px;border-bottom:1px solid var(--border);background:var(--panel)}
+.persona-creation-dialog .persona-creation-head>div{min-width:0}.persona-creation-dialog .persona-creation-head h2{margin:4px 0 3px;line-height:1.15;font-size:clamp(22px,2.4vw,30px)}
+.persona-creation-dialog .persona-creation-head p{margin:4px 0 0;line-height:1.45;font-size:12px}.persona-creation-dialog .persona-creation-close{flex:0 0 36px;width:36px;height:36px;min-height:36px;min-width:36px;align-self:center;border-radius:10px}
+.persona-creation-body{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;display:grid;align-content:start;gap:12px;padding:17px 20px 20px;scrollbar-gutter:stable;scrollbar-width:thin}
+.persona-creation-dialog .persona-creation-description-block{padding:12px;min-width:0}.persona-creation-dialog .persona-creation-description{min-height:60px;height:60px;resize:vertical}
+.persona-creation-dialog .persona-creation-choices{align-items:stretch}.persona-creation-dialog .persona-creation-choice{height:100%;min-height:70px;align-content:center}
+.persona-creation-dialog .persona-creation-external{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px;min-width:0}
+.persona-creation-dialog .persona-creation-external>.persona-creation-panel{height:100%;align-content:start;padding:14px;min-width:0;box-sizing:border-box}
+.persona-creation-dialog .persona-creation-external>.persona-creation-panel:first-child{display:flex;flex-direction:column;align-self:stretch}
+.persona-creation-dialog .persona-creation-external>.persona-creation-panel:first-child .persona-creation-prompt{flex:1;min-height:220px;height:auto;resize:none}
+.persona-creation-dialog .persona-creation-panel-head{align-items:center;min-height:40px}
+.persona-creation-dialog .persona-creation-panel-head>button,.persona-creation-dialog .persona-creation-panel>button{min-height:40px;border-radius:10px}
+.persona-creation-dialog .persona-creation-meta{grid-template-columns:minmax(0,1fr) minmax(100px,.42fr);align-items:end;gap:9px}
+.persona-creation-dialog .persona-creation-meta>.persona-field{display:grid;grid-template-rows:minmax(17px,auto) 42px;align-items:end;align-self:end;min-width:0;margin:0}
+.persona-creation-dialog .persona-creation-meta>.persona-field>.persona-label{font-size:11px;line-height:1.3}
+.persona-creation-dialog .persona-creation-meta .persona-input{box-sizing:border-box;width:100%;height:42px;min-height:42px;max-height:42px;padding:9px 10px}
+.persona-creation-dialog .persona-creation-row{min-height:49px}.persona-creation-dialog .persona-creation-row button{height:30px;min-height:30px}
+@media(max-width:720px){.persona-creation-dialog[open]{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:16px}.persona-creation-dialog .persona-creation-head{padding:10px 12px}.persona-creation-dialog .persona-creation-head h2{font-size:23px}.persona-creation-dialog .persona-creation-head p{font-size:11px}.persona-creation-body{padding:12px;gap:10px}.persona-creation-dialog .persona-creation-external{grid-template-columns:minmax(0,1fr)}.persona-creation-dialog .persona-creation-external>.persona-creation-panel{height:auto;padding:10px}.persona-creation-dialog .persona-creation-external>.persona-creation-panel:first-child .persona-creation-prompt{height:160px;min-height:160px}.persona-creation-dialog .persona-creation-meta{grid-template-columns:minmax(0,1fr) minmax(83px,.42fr)}.persona-creation-dialog .persona-creation-choice{min-height:66px}}
+@media(max-width:360px){.persona-creation-dialog .persona-creation-choices{grid-template-columns:minmax(0,1fr)}.persona-creation-dialog .persona-creation-meta{grid-template-columns:minmax(0,1fr) minmax(76px,.45fr)}.persona-creation-body{padding:8px}.persona-creation-dialog .persona-creation-head{padding:9px}}
+.persona-creation-dialog .persona-creation-external>.persona-creation-panel:nth-child(2)>h3:first-child{min-height:40px;display:flex;align-items:center;margin:0}
+.persona-creation-dialog .persona-creation-prompt{font-size:12px;line-height:1.55}
+@media(max-width:720px){.persona-creation-dialog .persona-creation-external>.persona-creation-panel:nth-child(2)>h3:first-child{min-height:32px}.persona-creation-dialog .persona-creation-prompt{font-size:11px}}

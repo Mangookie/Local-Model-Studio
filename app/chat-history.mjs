@@ -35,7 +35,7 @@ function validateAttachmentRefs(items){
 function validateMessageStats(value){
   if(!ownObject(value))throw invalid();const stats={};
   if(value.tokens!==undefined){if(!Number.isSafeInteger(value.tokens)||value.tokens<0||value.tokens>1000000000)throw invalid();stats.tokens=value.tokens}
-  if(value.seconds!==undefined){if(typeof value.seconds!=='number'||!Number.isFinite(value.seconds)||value.seconds<0||value.seconds>864000)throw invalid();stats.seconds=value.seconds}
+  for(const k of ['seconds','totalSeconds','loadSeconds','promptSeconds','queueSeconds','cleanupSeconds'])if(value[k]!==undefined){if(typeof value[k]!=='number'||!Number.isFinite(value[k])||value[k]<0||value[k]>864000)throw invalid();stats[k]=value[k]}
   return stats;
 }
 function validateSources(value){
@@ -63,7 +63,7 @@ function validateChats(chats){
     if(!Number.isSafeInteger(c.updated)||c.updated<0)throw invalid();
     const project={};
     const flags={};
-    for(const flag of ['pinned','archived']){
+    for(const flag of ['pinned','archived','titleManual']){
       if(!Object.hasOwn(c,flag))continue;
       if(typeof c[flag]!=='boolean')throw invalid();
       flags[flag]=c[flag];

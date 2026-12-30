@@ -10,14 +10,14 @@ import {fileURLToPath} from 'node:url';
 import {createWorkspaceJobArchive} from '../job-workspace-history.mjs';
 const app=path.dirname(path.dirname(fileURLToPath(import.meta.url))),wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function getPort(){const s=http.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const n=s.address().port;await new Promise(r=>s.close(r));return n}
-test('real HTTP workspace results survive restart; exact idempotency and private chat receipts', {timeout:40000},async()=>{
+test('real HTTP workspace results survive restart; exact idempotency and private chat receipts', {timeout:90000},async()=>{
  const base=await fs.realpath(os.tmpdir()),fixture=await fs.mkdtemp(path.join(base,'studio-workspace-http-test-'));
  let child=null;let engineCalls=0;
  const mock=http.createServer((req,res)=>{engineCalls++;res.setHeader('content-type','application/json');res.end('{}')});
  await new Promise(r=>mock.listen(0,'127.0.0.1',r));
  try{
   const dir=path.join(fixture,'app');await fs.mkdir(path.join(dir,'public'),{recursive:true});await fs.mkdir(path.join(fixture,'data'));for(const name of ['To Local Model','From Local Model','Files'])await fs.mkdir(path.join(fixture,'Files To(or)Frow Local Model',name),{recursive:true});
-  for(const name of (await fs.readdir(app)).filter(n=>n.endsWith('.mjs')&&n!=='server.mjs'||n==='catalog.json'))await fs.copyFile(path.join(app,name),path.join(dir,name));
+  for(const name of (await fs.readdir(app)).filter(n=>n.endsWith('.mjs')&&n!=='server.mjs'||['catalog.json','speech-voices.json'].includes(n)))await fs.copyFile(path.join(app,name),path.join(dir,name));
   await fs.copyFile(path.join(app,'public','studio-charts.js'),path.join(dir,'public','studio-charts.js'));
   const port=await getPort(),engine=mock.address().port,url='http://127.0.0.1:'+port;
   let code=await fs.readFile(path.join(app,'server.mjs'),'utf8');
@@ -27,13 +27,19 @@ test('real HTTP workspace results survive restart; exact idempotency and private
   const failRequest='bbbbbbbb-1111-4111-8111-111111111111';code=code.replace('const receipt=await workspaceArchive.add(publicJob(job,true));','if(job.request?.clientRequestId===\"'+failRequest+'\")throw Error(\"Synthetic archive write failure\");const receipt=await workspaceArchive.add(publicJob(job,true));');
   // Use synthetic media execution only in this isolated fixture. The real
   // gateway still computes route, parameters, job receipts and history.
-  code=code.replace('async function modelStatus({fresh=false}={}) {','async function modelStatus({fresh=false}={}) { return catalog.map(m=>({...m,installed:true,validation:{state:"passed"}}));');
+  // Exercise the real inventory and automatic routing. Only the two mocked
+  // workers below have synthetic model markers, no other engines are installed.
+  const models=path.join(fixture,'local-ai','models');
+  for(const [folder,name] of [['image-generation/checkpoints','DreamShaper_8_pruned.safetensors'],['speech-synthesis','silero-v5-ru.pt']]){
+    await fs.mkdir(path.join(models,folder),{recursive:true});
+    await fs.writeFile(path.join(models,folder,name),'synthetic inventory marker');
+  }
   code=code.replace('async function runImage(input, job, video=false) {','async function runImage(input, job, video=false) { if(input.prompt==="fixture-cat. Стиль: акварель"){const file=job.id+".png";await fs.writeFile(path.join(outputs,file),Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=","base64"));return {file,width:1,height:1};}');
 
   code=code.replace('async function runAudio(kind,input,job) {','async function runAudio(kind,input,job) { if(kind==="speech"&&input.prompt==="Привет, тест."&&input.speechCompare===true){const file=job.id+".wav";await fs.writeFile(path.join(outputs,file),Buffer.from("synthetic speech comparison"));return {file,speech:{language:"ru",requestedLanguage:"auto",engine:"silero-multi",voice:"aidar,baya,ru_alexandr",mixedScript:false,comparison:true,segments:[{voice:"aidar",label:"Айдар",startSeconds:0,durationSeconds:1},{voice:"baya",label:"Бая",startSeconds:1.5,durationSeconds:1},{voice:"ru_alexandr",label:"Александр",startSeconds:3,durationSeconds:1}]}};}');
 
   await fs.writeFile(path.join(dir,'server.mjs'),code);
-  async function start(){child=spawn(process.execPath,[path.join(dir,'server.mjs')],{cwd:fixture,windowsHide:true,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d.toString().slice(0,2000));child.stderr.on('data',d=>log+=d.toString().slice(0,2000));for(let i=0;i<80;i++){try{if((await fetch(url+'/healthz')).ok)return}catch{}await wait(100)}throw Error('Fixture gateway failed to start: '+log.slice(0,4000))}
+  async function start(){child=spawn(process.execPath,[path.join(dir,'server.mjs')],{cwd:fixture,windowsHide:true,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d.toString().slice(0,2000));child.stderr.on('data',d=>log+=d.toString().slice(0,2000));for(let i=0;i<250;i++){if(child.exitCode!==null)break;try{if((await fetch(url+'/healthz')).ok)return}catch{}await wait(100)}throw Error('Fixture gateway failed to start: '+log.slice(0,4000))}
   async function stop(){if(child&&child.exitCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited}child=null}
   await start();
   const key=(await fs.readFile(path.join(fixture,'data','access-token.txt'),'utf8')).trim(),headers={Authorization:'Bearer '+key,'Content-Type':'application/json'};

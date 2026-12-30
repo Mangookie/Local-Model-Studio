@@ -1,0 +1,25 @@
+/* A single set of page controls, grouped by lightweight disclosures. */
+.studio-sidebar #nav .studio-nav-group{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0;flex:none}
+.studio-sidebar #nav .studio-nav-group-toggle{min-width:0;width:100%;min-height:38px;display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:8px;justify-content:flex-start;background:transparent;color:var(--accent);border:1px solid transparent;text-align:left;white-space:nowrap;box-shadow:none}
+.studio-sidebar #nav .studio-nav-group-toggle:not(:disabled):hover{background:transparent;color:var(--text);border-color:transparent;transform:none;box-shadow:none}
+.studio-sidebar #nav .studio-nav-group-toggle:focus-visible{outline:none;box-shadow:none;background:transparent;border-color:transparent}.studio-sidebar #nav .studio-nav-group-toggle:focus-visible .studio-nav-group-title{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+.studio-sidebar #nav .studio-nav-group-toggle .studio-nav-group-title{width:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;font-size:14px;font-weight:750;letter-spacing:.045em;text-transform:uppercase;line-height:1.4;text-align:left}
+.studio-sidebar #nav .studio-nav-group-toggle .studio-nav-group-current{display:none}
+.studio-nav-group-chevron{width:16px;height:16px;flex:none;margin-inline-start:auto;opacity:.72;transition:transform 260ms cubic-bezier(.2,.8,.24,1),opacity 160ms ease}
+.studio-nav-group-toggle:hover .studio-nav-group-chevron{opacity:1}
+.studio-nav-group.is-collapsed .studio-nav-group-chevron{transform:rotate(-90deg)}
+.studio-sidebar #nav .studio-nav-group.is-collapsed.contains-current-page .studio-nav-group-toggle{background:transparent;color:var(--text)}
+.studio-nav-group.is-collapsed.contains-current-page .studio-nav-group-chevron{color:var(--accent);opacity:1}
+/* Closed panels keep zero height even after rapid toggles; opacity and clipped
+   grid tracks prevent ghost labels, while the script immediately disables focus. */
+.studio-nav-group-panel{display:grid;grid-template-rows:1fr;min-width:0;min-height:0;overflow:hidden;visibility:visible;opacity:1;transition:grid-template-rows 280ms cubic-bezier(.2,.8,.24,1),opacity 190ms ease,visibility 0s linear}
+.studio-nav-group.is-collapsed .studio-nav-group-panel{grid-template-rows:0fr;opacity:0;visibility:hidden;pointer-events:none;transition-delay:0s,0s,280ms}
+.studio-nav-group-links{min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:3px}
+.studio-nav-group-links button:focus-visible{outline-offset:-3px}
+@media(max-width:760px){
+ .studio-sidebar #nav .studio-nav-group{grid-template-columns:minmax(0,1fr);gap:4px}
+ .studio-sidebar #nav .studio-nav-group-toggle{min-height:44px;padding:8px 9px}
+ .studio-nav-group-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-content:start}
+}
+@media(max-width:350px){.studio-nav-group-links{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.studio-nav-group-panel,.studio-nav-group-chevron{transition:none!important}}

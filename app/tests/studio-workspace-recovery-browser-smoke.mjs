@@ -62,13 +62,13 @@ try{
  await reload();await until("current==='workflow'&&workflowState.result?.text==='Final workflow result'");assert.equal(accepts.length,1);
  await evaluate("document.querySelector('.task-resume-details').open=true;true");await until("Array.from(document.querySelectorAll('.task-resume-row')).some(r=>r.textContent.includes('older workflow'))");
  await evaluate("Array.from(document.querySelectorAll('.task-resume-row')).find(r=>r.textContent.includes('older workflow')).querySelector('button').click();true");await until("workflowState.result?.text==='fixture workflow'");assert.equal(await evaluate("workflowState.prompt"),'slow-ack');
- await go('agent');await until("!document.querySelector('.agent-run').disabled||document.querySelector('[aria-label=\"Задание агента\"]')");
+ await go('agent');await evaluate("document.querySelector('.agent-dlg-task-toggle')?.click();true");await until("!document.querySelector('.agent-run').disabled||document.querySelector('[aria-label=\"Задание агента\"]')");
  await evaluate("(()=>{const q=document.querySelector('[aria-label=\"Задание агента\"]');q.value='agent retained prompt';q.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
- await reload();await until("current==='agent'&&agentState.prompt==='agent retained prompt'");
+ await reload();await evaluate("document.querySelector('.agent-dlg-task-toggle')?.click();true");await until("current==='agent'&&agentState.prompt==='agent retained prompt'");
  await evaluate("document.querySelector('.agent-run').click();true");await until("agentState.jobId&&agentState.pending");const ag=jobs.find(j=>j.id===accepts.at(-1).id);assert.equal(accepts.length,2);
  await go('home');ag.state='done';ag.finished=Date.now();ag.result={text:'Agent finished answer',trace:[{tool:'fixture',status:'done',detail:'Verified fixture'}]};ag.resultAvailable=true;
- await go('agent');await until("agentState.result?.text==='Agent finished answer'");assert.ok(await evaluate("document.querySelector('.agent-trace').textContent.includes('Verified fixture')"));
- await reload();await until("current==='agent'&&agentState.result?.text==='Agent finished answer'");assert.equal(accepts.length,2);
+ await go('agent');await evaluate("document.querySelector('.agent-dlg-task-toggle')?.click();true");await until("agentState.result?.text==='Agent finished answer'");assert.ok(await evaluate("document.querySelector('.agent-trace').textContent.includes('Verified fixture')"));
+ await reload();await evaluate("document.querySelector('.agent-dlg-task-toggle')?.click();true");await until("current==='agent'&&agentState.result?.text==='Agent finished answer'");assert.equal(accepts.length,2);
  assert.equal(await evaluate("document.querySelector('[data-page=charts]')"),null);assert.ok(await evaluate("typeof StudioCharts.render==='function'"));
  await go('jobs');await until("document.querySelector('.task-queue-card')");await evaluate("(()=>{const q=document.querySelector('[aria-label=\"Поиск задач\"]');q.value='older workflow';q.dispatchEvent(new Event('input',{bubbles:true}));return true})()");await until("document.querySelectorAll('.task-queue-card').length===1");
  await evaluate("document.querySelector('.task-queue-card .task-resume-actions button:not(.hidden):not(.danger)').click();true");await until("document.querySelector('.task-queue-card .result').textContent.includes('fixture workflow')");

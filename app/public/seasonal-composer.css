@@ -1,0 +1,16 @@
+/* Decorative canvas stays over the top rim and never overlaps the text area. */
+.chat-composer>.studio-seasonal-rim{
+ position:absolute!important;z-index:2;display:block!important;box-sizing:border-box;
+ width:calc(100% - 32px)!important;height:28px!important;left:16px!important;top:-23px!important;
+ margin:0!important;padding:0!important;border:0!important;background:transparent!important;
+ pointer-events:none!important;user-select:none!important;touch-action:none!important;
+ contain:strict;opacity:.92;overflow:hidden;
+}
+.chat-composer.input-collapsed>.studio-seasonal-rim{opacity:.62}
+@media(max-width:480px){.chat-composer>.studio-seasonal-rim{left:13px!important;width:calc(100% - 26px)!important;opacity:.88}}
+
+/* Deep winter has a taller independent visual field with its baseline still
+   exactly on the composer rim. JS compresses the physical terrain only where
+   nearby text or status actually occupies the space. */
+.chat-composer>.studio-seasonal-rim[data-season=winter]{height:60px!important;top:-55px!important}
+@media(max-width:480px){.chat-composer>.studio-seasonal-rim[data-season=winter]{height:42px!important;top:-37px!important}}

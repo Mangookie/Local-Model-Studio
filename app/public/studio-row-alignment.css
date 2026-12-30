@@ -1,0 +1,165 @@
+/* Studio row geometry. These are explicit peer controls, not a global button reset.
+   A row owns its normal height; multiline labels can expand that row together.
+   Icon-only controls stay square, independently styled primary/danger actions keep
+   their existing colors, borders and focus treatments. */
+#workspace .chat-toolbar-actions {
+  --studio-row-size: 40px;
+  align-items: stretch;
+}
+#workspace .chat-toolbar-actions > button {
+  min-height: var(--studio-row-size);
+  align-self: stretch;
+}
+#workspace .chat-toolbar-actions > :is(.chat-active-menu,.chat-outline-trigger) {
+  width: var(--studio-row-size);
+  min-width: var(--studio-row-size);
+  height: var(--studio-row-size);
+  padding: 0;
+  justify-content: center;
+}
+#workspace :is(.composer-add-tools,.composer-send-tools) {
+  --studio-row-size: 40px;
+}
+#workspace .composer-controls :is(.composer-add-tools,.composer-send-tools) > :is(button,select) {
+  height: var(--studio-row-size);
+  min-height: var(--studio-row-size);
+}
+#workspace .composer-controls :is(.composer-add-tools,.composer-send-tools) > .composer-icon-button,
+#workspace .composer-send-tools > :is(.send-button,.stop-button,.voice-wave-button) {
+  width: var(--studio-row-size);
+  min-width: var(--studio-row-size);
+  height: var(--studio-row-size);
+  min-height: var(--studio-row-size);
+  padding: 0!important;
+}
+#workspace .agent-dlg-studio:not(.is-compact) .composer-controls .composer-send-tools {
+  flex-wrap: wrap!important;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+#workspace .agent-dlg-studio.is-compact :is(.composer-add-tools,.composer-send-tools) {
+  --studio-row-size: 32px;
+}
+#workspace .message-actions {
+  --studio-row-size: 30px;
+  align-items: center;
+}
+#workspace .message-actions > button {
+  height: var(--studio-row-size);
+  min-height: var(--studio-row-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#workspace .message-actions > .user-message-menu {
+  width: var(--studio-row-size);
+  min-width: var(--studio-row-size);
+  padding: 4px!important;
+}
+/* Long project action labels need the same height as their peers on their own row,
+   not a fixed height that would crop two lines of text. */
+#workspace .px-workspace :is(.px-detail-actions,.px-toolbar,.px-new-entry,.px-edit-actions) {
+  align-items: stretch;
+}
+#workspace .px-workspace :is(.px-detail-actions,.px-toolbar,.px-new-entry,.px-edit-actions) > button {
+  align-self: stretch;
+  min-height: 42px;
+}
+#workspace .px-workspace .px-file-row.px-tree-row {
+  --studio-row-size: 42px;
+  align-items: center;
+}
+#workspace .px-workspace .px-file-row.px-tree-row > button {
+  height: var(--studio-row-size);
+  min-height: var(--studio-row-size);
+}
+#workspace .px-workspace .px-file-row.px-tree-row > :is(.px-tree-toggle,.px-tree-download) {
+  flex: 0 0 var(--studio-row-size);
+  width: var(--studio-row-size);
+  min-width: var(--studio-row-size);
+  padding: 0!important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Equal natural heights for grids/forms and paired local-model actions. */
+#workspace .persona-root .persona-section-links,
+#workspace .local-model-actions,
+#workspace .sd-actions,
+#workspace .lh-selection-actions,
+#workspace .lh-result-actions,
+#workspace .fv-controls,
+#workspace .planner-item-actions,
+#workspace .planner-modal-footer,
+#workspace .task-history-selection {
+  align-items: stretch;
+}
+#workspace .persona-root .persona-section-links > .persona-section-link,
+#workspace .local-model-actions > button,
+#workspace .sd-actions > button,
+#workspace .lh-selection-actions > button,
+#workspace .lh-result-actions > button,
+#workspace .fv-controls > button,
+#workspace .planner-item-actions > button,
+#workspace .task-history-selection > button {
+  align-self: stretch;
+}
+#workspace .persona-root .persona-section-links > .persona-section-link {
+  min-height: 42px;
+}
+#workspace .agent-planner .planner-calendar-toolbar {
+  --studio-row-size: 40px;
+}
+#workspace .agent-planner .planner-calendar-toolbar > button {
+  min-height: var(--studio-row-size);
+  height: var(--studio-row-size);
+}
+#workspace .agent-planner .planner-calendar-toolbar > .planner-icon-button {
+  width: var(--studio-row-size);
+  min-width: var(--studio-row-size);
+  padding: 0!important;
+}
+@media (max-width: 900px) {
+  #workspace .chat-toolbar-actions {
+    --studio-row-size: 44px;
+  }
+  #workspace :is(.composer-add-tools,.composer-send-tools) {
+    --studio-row-size: 44px;
+  }
+  #workspace .composer-controls .composer-send-tools {
+    flex-wrap: wrap!important;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+}
+@media (max-width: 760px) {
+  #workspace .message-actions {
+    --studio-row-size: 44px;
+  }
+}
+@media (max-width: 600px) {
+  #workspace .persona-root .persona-section-links > .persona-section-link {
+    min-height: 44px;
+  }
+  #workspace .agent-planner .planner-calendar-toolbar {
+    --studio-row-size: 44px;
+  }
+  /* Small screen media-history bulk actions no longer squeeze 5 tiny
+     multi-line controls into a short row. Grid stretches each pair. */
+  #workspace .task-history-selection.row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #workspace .task-history-selection.row > :not(button) {
+    grid-column: 1 / -1;
+  }
+  #workspace .task-history-selection.row > button {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 7px 8px;
+  }
+}

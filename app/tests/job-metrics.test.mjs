@@ -77,3 +77,13 @@ test('nested local translation counts tokens, but overlapping media time is not 
  const [r]=await createMetricsHistory(dir,['image-fixture','qwen']).list();assert.equal(r.metrics.stageGapMs,200);assert.equal(r.metrics.stages[1].kind,'translation');assert.equal(r.metrics.stages[1].usage.outputTokens,12);
  }finally{await fs.unlink(path.join(dir,'job-history.json')).catch(()=>{});await fs.rmdir(dir)}
 });
+test('compound coordinator stage survives archival with measured time, not private planner output',async()=>{
+ const base=await fs.realpath(os.tmpdir()),dir=await fs.mkdtemp(path.join(base,'studio-compound-plan-metrics-'));
+ try{
+ const model='qwen',id='00000000-0000-0000-0000-000000000005';
+ const job={id,kind:'workflow',model,state:'done',created:1,started:1,handlerStarted:1,finished:102,workFinished:102,metricStages:[{id:'compound-plan',kind:'planner',model,started:1,finished:80,state:'done',tokenExpected:true,usage:modelUsage({prompt_eval_count:12,eval_count:7,eval_duration:10e6}),result:{text:'private compound coordinator text'}},{id:'step-1',kind:'speech',model,started:80,finished:102,state:'done'}]};
+ await createMetricsHistory(dir,[model]).add(job);
+ const [stored]=await createMetricsHistory(dir,[model]).list();assert.equal(stored.metrics.stages[0].id,'compound-plan');assert.equal(stored.metrics.stages[0].wallMs,79);assert.equal(stored.metrics.usage.outputTokens,7);
+ assert.doesNotMatch(await fs.readFile(path.join(dir,'job-history.json'),'utf8'),/private compound coordinator/);
+ }finally{await fs.unlink(path.join(dir,'job-history.json')).catch(()=>{});await fs.rmdir(dir);}
+});

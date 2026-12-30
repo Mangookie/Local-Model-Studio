@@ -2,6 +2,7 @@
 import json
 import re
 from pathlib import Path
+from model_paths import resolve_model_file
 
 CATALOG = json.loads(Path(__file__).with_name("speech-voices.json").read_text(encoding="utf-8"))
 VOICE_ALIASES = {}
@@ -86,7 +87,7 @@ def comparison_voices(language, model_dir):
     for identifier, info in VOICE_INFO.items():
         if info["language"] != language:
             continue
-        file = model_dir / info["file"]
+        file = resolve_model_file(model_dir, info["file"])
         if not file.is_file() or file.is_symlink() or ("size" in info and file.stat().st_size != info["size"]):
             continue
         candidates[identifier] = info

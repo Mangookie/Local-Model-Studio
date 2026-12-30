@@ -45,7 +45,7 @@ const mediaReceiptName=(id,step)=>{const hex=crypto.createHash('sha256').update(
 // A media receipt is not chat history: no prompt, text output, input, context,
 // client request ID or messages are copied. Reuse the already-generated file.
 export function chatMediaReceipts(job){
- if(job?.kind!=='workflow'||job.request?.historyScope!=='chat'||job.state!=='done'||!UUID.test(job.id||'')||!Number.isSafeInteger(job.finished)||!Array.isArray(job.result?.steps))return [];
+ if(job?.kind!=='workflow'||job.request?.historyScope!=='chat'||!['done','error','cancelled'].includes(job.state)||!UUID.test(job.id||'')||!Number.isSafeInteger(job.finished)||!Array.isArray(job.result?.steps))return [];
  const receipts=[],seen=new Set();
  for(const step of job.result.steps){
    if(step?.state!=='done'||!plain(step.result)||step.result.safetyFiltered)continue;

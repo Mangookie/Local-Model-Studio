@@ -5,8 +5,9 @@ import crypto from 'node:crypto';
 const KEY=/^[0-9a-f]{64}$/;
 const ID=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const SALT=/^[0-9a-f]{48}$/;
-const KINDS=new Set(['desktop','laptop','phone','tablet','other']);
+const KINDS=new Set(['desktop','laptop','phone','tablet','other','browser-companion']);
 const MAX_DEVICES=32, MAX_BYTES=64*1024, SEEN_INTERVAL=300_000;
+const SELF_KEY_WINDOW=60_000, SELF_KEY_LIMIT=4;
 const err=(status,message)=>Object.assign(new Error(message),{status});
 const digest=(token,salt)=>crypto.createHash('sha256').update(Buffer.from(salt,'hex')).update(Buffer.from(token,'hex')).digest('hex');
 const validTime=n=>Number.isSafeInteger(n)&&n>=0;
@@ -16,11 +17,14 @@ function validatedName(value){
 }
 function validatedKind(value){if(!KINDS.has(value))throw err(400,'Выберите тип устройства.');return value}
 function cleanInput(value,allowed){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!allowed.includes(k)))throw err(400,'Некорректные данные устройства.');return value}
-function publicDevice(d){return {id:d.id,name:d.name,kind:d.kind,createdAt:d.createdAt,lastSeenAt:d.lastSeenAt,active:d.lastSeenAt!==null}}
+function publicDevice(d){return {id:d.id,name:d.name,kind:d.kind,scope:d.scope==='companion'?'companion':'workspace',createdAt:d.createdAt,lastSeenAt:d.lastSeenAt,active:d.lastSeenAt!==null,...(d.browserScope?{sharedAgent:d.sharedAgent===true}:{})}}
 function stateValid(value){
  if(value?.version!==1||!Array.isArray(value.devices)||value.devices.length>MAX_DEVICES||new Set(value.devices.map(d=>d?.id)).size!==value.devices.length)return false;
+ const scoped=value.devices.filter(d=>d?.browserScope!==undefined);if(new Set(scoped.map(d=>d.browserScope)).size!==scoped.length)return false;
  return value.devices.every(d=>{
-  if(!d||!ID.test(d.id)||!SALT.test(d.salt)||!KEY.test(d.digest)||!KINDS.has(d.kind)||!validTime(d.createdAt)||!(d.lastSeenAt===null||validTime(d.lastSeenAt)))return false;
+  if(!d||!ID.test(d.id)||!SALT.test(d.salt)||!KEY.test(d.digest)||!KINDS.has(d.kind)||((d.kind==='browser-companion')!==(d.scope==='companion'))||!validTime(d.createdAt)||!(d.lastSeenAt===null||validTime(d.lastSeenAt)))return false;
+  if(d.browserScope!==undefined&&(!KEY.test(d.browserScope)||d.scope!=='companion'||!(d.parentId===null||ID.test(d.parentId)&&value.devices.some(p=>p.id===d.parentId&&p.scope!=='companion'))))return false;
+  if(d.browserScope===undefined&&(d.parentId!==undefined||d.sharedAgent!==undefined)||d.sharedAgent!==undefined&&typeof d.sharedAgent!=='boolean')return false;
   try{return validatedName(d.name)===d.name}catch{return false}
  });
 }
@@ -43,10 +47,10 @@ async function saveState(file,devices){
  * The registry contains only salted digests. No IP, fingerprint or raw key is retained.
  * A device key grants the shared workspace, not owner management / secret reveal / PC control.
  */
-export async function createDeviceAccess({dataDirectory,json,body,clock=Date.now,onError=()=>{}}){
+export async function createDeviceAccess({dataDirectory,json,body,clock=Date.now,onError=()=>{},onRevoked=()=>{},onSharedAgentRevoked=()=>{}}){
  const file=path.join(dataDirectory,'devices.json');let devices=[],available=true;
  try{devices=await readState(file)}catch{available=false;onError()}
- let chain=Promise.resolve(),seenWritten=new Map(devices.map(d=>[d.id,d.lastSeenAt]));
+ let chain=Promise.resolve(),seenWritten=new Map(devices.map(d=>[d.id,d.lastSeenAt])),selfIssuance=new Map();
  const serial=fn=>{const p=chain.then(fn,fn);chain=p.catch(()=>{});return p};
  const assertReady=()=>{if(!available)throw err(503,'Реестр устройств недоступен. Проверьте конфигурацию на сервере.')};
  const persist=async next=>{try{await saveState(file,next)}catch{throw err(503,'Не удалось сохранить реестр устройств. Повторите попытку.')}};
@@ -64,7 +68,38 @@ export async function createDeviceAccess({dataDirectory,json,body,clock=Date.now
     try{await persist(next);devices=next}catch{seenWritten.set(found.id,current.lastSeenAt);onError()}
    });
   }
-  return {type:'device',id:found.id};
+  return {type:found.scope==='companion'?'companion':'device',id:found.id,...(found.browserScope?{browserScope:found.browserScope,sharedAgent:found.sharedAgent===true}:{})};
+ }
+ async function ownCompanion(req,res,principal,browser){
+  assertReady();res.setHeader('Cache-Control','no-store, private, max-age=0');res.setHeader('Pragma','no-cache');
+  if(req.headers['sec-fetch-site']!=='same-origin'||!['owner','device'].includes(principal?.type)||!KEY.test(browser?.scope||''))throw err(403,'Companion key management is available only in the signed-in Studio browser.');
+  const parentId=principal.type==='owner'?null:principal.id;
+  const own=()=>devices.find(d=>d.browserScope===browser.scope&&d.parentId===parentId);
+  const assertParent=()=>{if(parentId&&!devices.some(d=>d.id===parentId&&d.scope!=='companion'))throw err(401,'Device access was revoked.')};
+  assertParent();
+  if(req.method==='GET')return json(res,200,{device:own()?publicDevice(own()):null});
+  if(!['POST','PATCH','DELETE'].includes(req.method))throw err(404,'Unknown companion key operation.');
+  let rotate=false,sharedAgent;
+  if(['POST','PATCH'].includes(req.method)){const input=cleanInput(await body(req,512),req.method==='PATCH'?['sharedAgent']:['rotate','sharedAgent']);if(Object.hasOwn(input,'rotate')&&typeof input.rotate!=='boolean'||Object.hasOwn(input,'sharedAgent')&&typeof input.sharedAgent!=='boolean'||req.method==='PATCH'&&typeof input.sharedAgent!=='boolean')throw err(400,'Invalid key operation.');rotate=input.rotate===true;sharedAgent=input.sharedAgent;}
+  return serial(async()=>{
+   assertParent();const old=own();
+   if(req.method==='PATCH'){if(!old)throw err(404,'No companion key exists.');const next=devices.map(d=>d.id===old.id?{...d,sharedAgent}:d);await persist(next);devices=next;if(!sharedAgent)try{onSharedAgentRevoked(old.id)}catch{}return json(res,200,{device:publicDevice(next.find(d=>d.id===old.id))});}
+   if(req.method==='DELETE'){if(!old)return json(res,200,{revoked:false});const next=devices.filter(d=>d.id!==old.id);await persist(next);devices=next;seenWritten.delete(old.id);try{onRevoked(old.id)}catch{}return json(res,200,{revoked:true});}
+   if(old&&!rotate)throw err(409,'This browser already has a companion key. Rotate it only if needed.');
+   if(!old&&rotate)throw err(409,'No companion key exists to rotate.');
+   const now=clock(),rateKey=parentId||'owner';
+   for(const [k,v] of selfIssuance)if(now-v.start>=SELF_KEY_WINDOW)selfIssuance.delete(k);
+   const r=selfIssuance.get(rateKey)||{start:now,count:0};
+   if(r.count>=SELF_KEY_LIMIT){res.setHeader('Retry-After',Math.max(1,Math.ceil((SELF_KEY_WINDOW-now+r.start)/1000)));throw err(429,'Too many companion key requests. Try again shortly.');}
+   if(!old&&devices.length>=MAX_DEVICES)throw err(409,'Device key limit reached. Revoke an unused key on the server owner console.');
+   if(!old&&parentId&&devices.filter(d=>d.parentId===parentId).length>=4)throw err(409,'This device has reached its companion key limit.');
+   selfIssuance.set(rateKey,{...r,count:r.count+1});
+   const key=crypto.randomBytes(32).toString('hex'),salt=crypto.randomBytes(24).toString('hex');
+   const device={id:crypto.randomUUID(),name:'Browser companion',kind:'browser-companion',scope:'companion',browserScope:browser.scope,parentId,sharedAgent:sharedAgent??old?.sharedAgent??false,salt,digest:digest(key,salt),createdAt:now,lastSeenAt:null};
+   const next=[...devices.filter(d=>d.id!==old?.id),device];await persist(next);devices=next;seenWritten.set(device.id,null);
+   if(old){seenWritten.delete(old.id);try{onRevoked(old.id)}catch{}}
+   return json(res,201,{device:publicDevice(device),key});
+  });
  }
  async function handle(req,res,url,principal,{localOwner=false}={}){
   assertReady();
@@ -82,7 +117,7 @@ export async function createDeviceAccess({dataDirectory,json,body,clock=Date.now
    return serial(async()=>{
     if(devices.length>=MAX_DEVICES)throw err(409,'Достигнут лимит устройств. Отзовите неиспользуемый ключ.');
     const key=crypto.randomBytes(32).toString('hex'),salt=crypto.randomBytes(24).toString('hex');
-    const device={id:crypto.randomUUID(),name,kind,salt,digest:digest(key,salt),createdAt:clock(),lastSeenAt:null};
+    const device={id:crypto.randomUUID(),name,kind,...(kind==='browser-companion'?{scope:'companion'}:{}),salt,digest:digest(key,salt),createdAt:clock(),lastSeenAt:null};
     const next=[...devices,device];await persist(next);devices=next;seenWritten.set(device.id,null);
     return json(res,201,{device:publicDevice(device),key});
    });
@@ -94,15 +129,15 @@ export async function createDeviceAccess({dataDirectory,json,body,clock=Date.now
    return serial(async()=>{
     const index=devices.findIndex(d=>d.id===id);if(index===-1)throw err(404,'Устройство не найдено.');
     let next;
-    if(req.method==='DELETE'){next=devices.filter(d=>d.id!==id)}
-    else{next=devices.map(d=>d.id===id?{...d,name,kind}:d)}
-    await persist(next);devices=next;
-    if(req.method==='DELETE'){seenWritten.delete(id);return json(res,200,{revoked:true,id})}
+    if(req.method==='DELETE'){next=devices.filter(d=>d.id!==id&&d.parentId!==id)}
+    else{if((devices[index].scope==='companion')!==(kind==='browser-companion'))throw err(400,'Тип ограниченного ключа нельзя изменить. Создайте новый ключ и отзовите старый.');next=devices.map(d=>d.id===id?{...d,name,kind}:d)}
+    const revoked=req.method==='DELETE'?devices.filter(d=>d.id===id||d.parentId===id):[];await persist(next);devices=next;
+    if(req.method==='DELETE'){for(const d of revoked){seenWritten.delete(d.id);try{onRevoked(d.id)}catch{}}return json(res,200,{revoked:true,id})}
     return json(res,200,{device:publicDevice(next[index])});
    });
   }
   throw err(404,'Маршрут не найден.');
  }
- return {authorize,handle,describe:principal=>principal?.type==='device'?devices.filter(d=>d.id===principal.id).map(publicDevice)[0]:null,flush:()=>chain};
+ return {authorize,handle,ownCompanion,sharedAgentAuthorized:p=>available&&devices.some(d=>d.id===p?.id&&d.browserScope===p.browserScope&&d.sharedAgent===true),describe:principal=>principal?.type==='device'?devices.filter(d=>d.id===principal.id).map(publicDevice)[0]:null,flush:()=>chain};
 }
 

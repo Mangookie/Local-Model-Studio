@@ -18,8 +18,8 @@ export function createTextLifecycle({root,base='http://127.0.0.1:11434',launch=s
       return response.ok&&Array.isArray((await response.json()).models);
     }catch{signal?.throwIfAborted();return false}
   }
-  async function release(){
-    const child=owned;if(!child)return false;
+  async function release(expectedPid){
+    const child=owned;if(!child||expectedPid!==undefined&&child.pid!==expectedPid)return false;
     if(child.exitCode===null&&child.signalCode===null&&!child.failed){
       child.kill();await Promise.race([child.exited,wait(5000,undefined,{ref:false})]);
     }
@@ -39,15 +39,19 @@ export function createTextLifecycle({root,base='http://127.0.0.1:11434',launch=s
       owned=child;child.exited=new Promise(resolve=>{child.once('exit',resolve);child.once('error',()=>{child.failed=true;resolve()})});
     }finally{await stdout.close();await stderr?.close()}
     const deadline=Date.now()+timeoutMs;
+    // A CPU worker often binds within a few hundred milliseconds. Probe
+    // early, then back off to the normal interval on slower machines.
+    let interval=Math.min(75,pollMs);
     try{
       while(Date.now()<deadline){
         signal?.throwIfAborted();
         if(owned?.failed||owned?.exitCode!==null||owned?.signalCode!==null)throw Error('Ollama did not start');
         if(await ready(signal))return;
-        await wait(pollMs,undefined,{signal});
+        await wait(Math.min(interval,Math.max(0,deadline-Date.now())),undefined,{signal});
+        interval=Math.min(pollMs,interval*2);
       }
       throw Error('Ollama startup timed out');
     }catch(error){await release();throw error}
   }
-  return {ensure(signal){if(!starting)starting=start(signal).finally(()=>{starting=null});return starting;},release,get pid(){return owned?.pid??null}};
+  return {ensure(signal){if(!starting)starting=start(signal).finally(()=>{starting=null});return starting;},release,get pid(){return owned&&!owned.failed&&owned.exitCode===null&&owned.signalCode===null?owned.pid??null:null}};
 }

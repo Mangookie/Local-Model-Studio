@@ -1,0 +1,70 @@
+/* The welcome artwork is decorative, never an input or overlay. */
+.studio-welcome-sphere {
+  display:block;flex:none;width:108px;height:108px;margin:0 auto 12px;
+  pointer-events:none;user-select:none;filter:none;
+}
+/* Lightweight compositor-only seasonal shapes, restricted to the rim. */
+.studio-welcome-ambient {
+  position:absolute;inset:1px;z-index:0;pointer-events:none;user-select:none;
+  border-radius:inherit;overflow:hidden;opacity:0;transition:opacity 200ms ease;
+}
+.studio-welcome-ambient.is-active {opacity:.78}
+.studio-welcome-ambient i {
+  position:absolute;display:block;width:var(--welcome-size,5px);height:var(--welcome-size,5px);
+  color:var(--welcome-glint,#d7a68b);background:currentColor;border-radius:50%;
+  opacity:.48;transform:translate(-50%,-50%);pointer-events:none;
+}
+.studio-welcome-ambient[data-season="winter"] i,
+.studio-welcome-ambient[data-season="newyear"] i:nth-child(odd) {
+  color:var(--welcome-glint);border-radius:0;
+  background:linear-gradient(90deg,transparent 42%,currentColor 42% 58%,transparent 58%),
+    linear-gradient(30deg,transparent 43%,currentColor 43% 57%,transparent 57%),
+    linear-gradient(150deg,transparent 43%,currentColor 43% 57%,transparent 57%);
+}
+.studio-welcome-ambient[data-season="spring"] i,
+.studio-welcome-ambient[data-season="roses"] i {
+  border-radius:85% 15% 65% 35%;background:currentColor;
+}
+.studio-welcome-ambient[data-season="summer"] i {
+  width:calc(var(--welcome-size)*.7);height:calc(var(--welcome-size)*.7);
+  box-shadow:0 0 7px 1px currentColor;
+}
+.studio-welcome-ambient[data-season="autumn"] i {
+  border-radius:85% 10% 85% 10%;background:linear-gradient(135deg,currentColor 0 46%,transparent 47% 53%,currentColor 54%);
+}
+.studio-welcome-ambient[data-season="newyear"] i:nth-child(even),
+.studio-welcome-ambient[data-season="sparkle"] i,
+.studio-welcome-ambient[data-season="fireworks"] i {
+  border-radius:0;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
+}
+.studio-welcome-ambient[data-season="hearts"] i {
+  border-radius:0;clip-path:polygon(50% 22%,30% 4%,11% 11%,0 32%,9% 53%,50% 95%,91% 53%,100% 32%,89% 11%,70% 4%);
+}
+.studio-welcome-ambient.is-moving i {
+  animation:studio-rim-drift var(--welcome-duration,8s) ease-in-out infinite;
+  animation-delay:var(--welcome-delay,0s);
+}
+@keyframes studio-rim-drift {
+  0%,100% {opacity:.16;transform:translate(-50%,-50%) scale(.75) rotate(-12deg)}
+  30% {opacity:.75;transform:translate(calc(-50% + var(--welcome-dx)),calc(-50% + var(--welcome-dy))) scale(1.05) rotate(45deg)}
+  65% {opacity:.48;transform:translate(calc(-50% - var(--welcome-dx)*.6),calc(-50% - var(--welcome-dy)*.6)) scale(.9) rotate(100deg)}
+}
+html.light .studio-welcome-ambient{filter:saturate(1.18) brightness(.66)}
+.chat-composer.input-collapsed .studio-welcome-ambient{display:none}
+:is(html.motion-off,html[data-motion="off"],html[data-motion="reduced"]) .studio-welcome-ambient i{animation:none}
+.studio-welcome-exit {
+  position:fixed;inset:0;z-index:4;pointer-events:none;user-select:none;
+  animation:studio-welcome-exit 210ms ease-out both;
+}
+@keyframes studio-welcome-exit {to{opacity:0;transform:translateY(-5px)}}
+html.light .studio-welcome-ambient.is-active {opacity:.66}
+@media (max-width:640px),(max-height:680px) {
+  .studio-welcome-sphere {width:86px;height:86px;margin-bottom:8px}
+  }
+@media (max-height:510px) {
+  .studio-welcome-sphere {width:60px;height:60px;margin-bottom:4px}
+  }
+@media (prefers-reduced-motion:reduce) {
+  .studio-welcome-ambient {transition:none}
+  .studio-welcome-ambient.is-moving i,.studio-welcome-exit {animation:none}
+}

@@ -41,27 +41,27 @@ function render(host,o){
  if(!host||typeof o.api!=='function'||typeof o.raw!=='function')throw Error('Не настроено подключение к библиотеке');
  const root=el('section',null,'fv-vault');host.append(root);
  const hero=el('header',null,'fv-hero'),intro=el('div'),mark=el('div',null,'fv-hero-mark');mark.setAttribute('aria-hidden','true');iconBadge(mark,'files');
- intro.append(el('div','ЛИЧНАЯ БИБЛИОТЕКА / ВАШ ПК','fv-kicker'),el('h2','Общие файлы'),el('p','Переносите файлы между телефоном, ноутбуком и ПК. Всё остаётся в отдельной папке вашей локальной студии.'));
+ intro.append(el('div',(globalThis.StudioI18n?.t('ЛИЧНАЯ БИБЛИОТЕКА / ВАШ ПК')??'ЛИЧНАЯ БИБЛИОТЕКА / ВАШ ПК'),'fv-kicker'),el('h2',(globalThis.StudioI18n?.t('Общие файлы')??'Общие файлы')),el('p',(globalThis.StudioI18n?.t('Переносите файлы между телефоном, ноутбуком и ПК. Всё остаётся в отдельной папке вашей локальной студии.')??'Переносите файлы между телефоном, ноутбуком и ПК. Всё остаётся в отдельной папке вашей локальной студии.')));
  hero.append(intro,mark);root.append(hero);
  const summary=el('div',null,'fv-summary'),num=el('strong','—'),size=el('strong','—'),cats=el('strong','—');
  for(const [n,t] of [[num,'файлов'],[size,'занято'],[cats,'категорий']]){const card=el('div',null,'fv-stat');card.append(n,el('span',t));summary.append(card)}
  root.append(summary);
- const upload=el('section',null,'fv-panel fv-upload'),uphead=el('div',null,'fv-section-head');uphead.append(el('strong','Добавить файлы'),el('span','СОХРАНЕНИЕ НА ПК','fv-micro'));upload.append(uphead);
- const row=el('div',null,'fv-name-row'),categorySelect=el('select');categorySelect.setAttribute('aria-label','Категория загрузки');const lbl=el('label','Куда сохранять','fv-label');lbl.append(categorySelect);
+ const upload=el('section',null,'fv-panel fv-upload'),uphead=el('div',null,'fv-section-head');uphead.append(el('strong',(globalThis.StudioI18n?.t('Добавить файлы')??'Добавить файлы')),el('span',(globalThis.StudioI18n?.t('СОХРАНЕНИЕ НА ПК')??'СОХРАНЕНИЕ НА ПК'),'fv-micro'));upload.append(uphead);
+ const row=el('div',null,'fv-name-row'),categorySelect=el('select');categorySelect.setAttribute('aria-label',(globalThis.StudioI18n?.t('Категория загрузки')??'Категория загрузки'));const lbl=el('label',(globalThis.StudioI18n?.t('Куда сохранять')??'Куда сохранять'),'fv-label');lbl.append(categorySelect);
  const picker=input('file');picker.multiple=true;picker.className='fv-hidden';
- const choose=iconLabel(btn('',()=>picker.click(),'fv-primary'),'upload','Выбрать файлы');row.append(lbl,choose,picker);upload.append(row);
- const drop=el('div',null,'fv-drop');drop.append(iconBadge(el('span',null,'fv-drop-icon'),'upload'),el('strong','Перетащите файлы сюда'),el('span','Или нажмите «Выбрать файлы» · одинаковые имена не перезаписываются','fv-muted'));upload.append(drop);
- drop.tabIndex=0;drop.append(el('span','На телефоне — выберите фото или видео; на ПК можно вставить Ctrl+V','fv-muted'));root.addEventListener('paste',e=>{const files=window.transferFiles?window.transferFiles(e.clipboardData):Array.from(e.clipboardData?.files||[]);if(!files.length)return;e.preventDefault();e.stopPropagation();if(!uploading)void sendFiles(files)});
+ const choose=iconLabel(btn('',()=>picker.click(),'fv-primary'),'upload',(globalThis.StudioI18n?.t('Выбрать файлы')??'Выбрать файлы'));row.append(lbl,choose,picker);upload.append(row);
+ const drop=el('div',null,'fv-drop');drop.append(iconBadge(el('span',null,'fv-drop-icon'),'upload'),el('strong',(globalThis.StudioI18n?.t('Перетащите файлы сюда')??'Перетащите файлы сюда')),el('span',(globalThis.StudioI18n?.t('Или нажмите «Выбрать файлы» · одинаковые имена не перезаписываются')??'Или нажмите «Выбрать файлы» · одинаковые имена не перезаписываются'),'fv-muted'));upload.append(drop);
+ drop.tabIndex=0;drop.append(el('span',(globalThis.StudioI18n?.t('На телефоне — выберите фото или видео; на ПК можно вставить Ctrl+V')??'На телефоне — выберите фото или видео; на ПК можно вставить Ctrl+V'),'fv-muted'));root.addEventListener('paste',e=>{const files=window.transferFiles?window.transferFiles(e.clipboardData):Array.from(e.clipboardData?.files||[]);if(!files.length)return;e.preventDefault();e.stopPropagation();if(!uploading)void sendFiles(files)});
  const upstatus=el('div',null,'fv-upload-status');upstatus.setAttribute('aria-live','polite');upload.append(upstatus);root.append(upload);
- const main=el('section',null,'fv-panel'),head=el('div',null,'fv-section-head');head.append(el('strong','Библиотека'),el('span','ФАЙЛЫ ВАШЕГО ПК','fv-micro'));main.append(head);
- const catbar=el('div',null,'fv-category-bar'),catrow=el('div',null,'fv-category-row'),catinput=input('text','Название новой категории'),create=iconLabel(el('button',null,'fv-button'),'plus','Категория');create.type='submit';catinput.required=true;catinput.maxLength=80;catinput.setAttribute('aria-label','Название категории');const catForm=el('form',null,'fv-cat-form');catForm.append(catinput,create);catrow.append(catbar,catForm);main.append(catrow);
- const controls=el('div',null,'fv-controls'),search=input('search','Найти по имени…');search.className='fv-search';search.setAttribute('aria-label','Поиск файлов');search.value=fstate.search;
- const sort=el('select');sort.setAttribute('aria-label','Сортировка');for(const [v,t] of [['date','По дате'],['name','По имени'],['size','По размеру'],['type','По типу']])sort.append(opt(t,v));sort.value=fstate.sort;
+ const main=el('section',null,'fv-panel'),head=el('div',null,'fv-section-head');head.append(el('strong',(globalThis.StudioI18n?.t('Библиотека')??'Библиотека')),el('span',(globalThis.StudioI18n?.t('ФАЙЛЫ ВАШЕГО ПК')??'ФАЙЛЫ ВАШЕГО ПК'),'fv-micro'));main.append(head);
+ const catbar=el('div',null,'fv-category-bar'),catrow=el('div',null,'fv-category-row'),catinput=input('text',(globalThis.StudioI18n?.t('Название новой категории')??'Название новой категории')),create=iconLabel(el('button',null,'fv-button'),'plus',(globalThis.StudioI18n?.t('Категория')??'Категория'));create.type='submit';catinput.required=true;catinput.maxLength=80;catinput.setAttribute('aria-label',(globalThis.StudioI18n?.t('Название категории')??'Название категории'));const catForm=el('form',null,'fv-cat-form');catForm.append(catinput,create);catrow.append(catbar,catForm);main.append(catrow);
+ const controls=el('div',null,'fv-controls'),search=input('search',(globalThis.StudioI18n?.t('Найти по имени…')??'Найти по имени…'));search.className='fv-search';search.setAttribute('aria-label',(globalThis.StudioI18n?.t('Поиск файлов')??'Поиск файлов'));search.value=fstate.search;
+ const sort=el('select');sort.setAttribute('aria-label',(globalThis.StudioI18n?.t('Сортировка')??'Сортировка'));for(const [v,t] of [['date','По дате'],['name','По имени'],['size','По размеру'],['type','По типу']])sort.append(opt(t,v));sort.value=fstate.sort;
  const dir=iconLabel(btn('',()=>{fstate.ascending=!fstate.ascending;iconLabel(dir,fstate.ascending?'up':'down');dir.title=fstate.ascending?'По возрастанию':'По убыванию';dir.setAttribute('aria-label',dir.title);draw()},'fv-icon'),fstate.ascending?'up':'down');dir.title=fstate.ascending?'По возрастанию':'По убыванию';dir.setAttribute('aria-label',dir.title);
  const layout=iconLabel(btn('',()=>{fstate.view=fstate.view==='list'?'grid':'list';iconLabel(layout,fstate.view==='list'?'grid':'list');layout.title=fstate.view==='list'?'Сетка':'Список';layout.setAttribute('aria-label',layout.title);draw()},'fv-icon'),fstate.view==='list'?'grid':'list');layout.title=fstate.view==='list'?'Сетка':'Список';layout.setAttribute('aria-label',layout.title);
- const refresh=iconLabel(btn('',()=>void load(),'fv-icon'),'refresh');refresh.setAttribute('aria-label','Обновить');refresh.title='Обновить';
+ const refresh=iconLabel(btn('',()=>void load(),'fv-icon'),'refresh');refresh.setAttribute('aria-label',(globalThis.StudioI18n?.t('Обновить')??'Обновить'));refresh.title=(globalThis.StudioI18n?.t('Обновить')??'Обновить');
  controls.append(search,sort,dir,layout,refresh);main.append(controls);
- const types=el('div',null,'fv-types'),listStatus=el('div','Загрузка библиотеки…','fv-status'),list=el('div',null,'fv-list');listStatus.setAttribute('role','status');main.append(types,listStatus,list);root.append(main);
+ const types=el('div',null,'fv-types'),listStatus=el('div',(globalThis.StudioI18n?.t('Загрузка библиотеки…')??'Загрузка библиотеки…'),'fv-status'),list=el('div',null,'fv-list');listStatus.setAttribute('role','status');main.append(types,listStatus,list);root.append(main);
  root.append(el('p','Доступ ограничен общей папкой студии. Файлы не отправляются моделям автоматически и не запускаются.','fv-privacy'));
  let files=[],categories=[],loadSeq=0,busy=false,uploading=false,stop=false;const downloads=new Map(),downloadViews=new Map();
  const alive=()=>root.isConnected;
@@ -69,18 +69,18 @@ function render(host,o){
   catbar.replaceChildren();let all=[{name:ALL,label:'Все файлы',count:files.length},{name:NONE,label:'Без категории',count:files.filter(f=>!f.category).length},...categories.filter(c=>c.name&&c.name!==ALL).map(c=>({...c,label:c.name}))];
   for(const c of all){const b=btn('',()=>{fstate.category=c.name;drawCategories();draw()},'fv-chip');b.setAttribute('aria-pressed',String(fstate.category===c.name));b.append(el('span',c.label),el('small',Number(c.count)||0));catbar.append(b)}
   if(![AUTO,NONE,...categories.map(x=>x.name)].includes(fstate.uploadCategory))fstate.uploadCategory=AUTO;
-  categorySelect.replaceChildren(opt('Определить автоматически',AUTO),opt('Без категории',NONE));for(const c of categories)if(c.name&&c.name!==AUTO)categorySelect.append(opt(c.name,c.name));categorySelect.value=fstate.uploadCategory;
+  categorySelect.replaceChildren(opt((globalThis.StudioI18n?.t('Определить автоматически')??'Определить автоматически'),AUTO),opt((globalThis.StudioI18n?.t('Без категории')??'Без категории'),NONE));for(const c of categories)if(c.name&&c.name!==AUTO)categorySelect.append(opt(c.name,c.name));categorySelect.value=fstate.uploadCategory;
  }
  function drawTypes(){types.replaceChildren();for(const t of Object.keys(TITLES)){const n=t==='all'?files.length:files.filter(f=>fileType(f)===t).length;if(t!=='all'&&!n&&fstate.type!==t)continue;const b=btn(TITLES[t]+(t==='all'?'':' · '+n),()=>{fstate.type=t;drawTypes();draw()},'fv-type');b.setAttribute('aria-pressed',String(fstate.type===t));types.append(b)}}
  function downloadKey(f){return JSON.stringify([f.category||'',f.name])}
  function paintDownload(id){
   const view=downloadViews.get(id),op=downloads.get(id);if(!view)return;
   const {button,meta,name}=view;
-  if(!op){iconLabel(button,'download','Скачать');button.setAttribute('aria-label','Скачать '+name);button.classList.remove('fv-download-cancel');return}
+  if(!op){iconLabel(button,'download',(globalThis.StudioI18n?.t('Скачать')??'Скачать'));button.setAttribute('aria-label','Скачать '+name);button.classList.remove('fv-download-cancel');return}
   if(!view.graph){view.graph=transferGraphic('download','mini');meta.append(view.graph.box)}
   view.graph.set(op.state,op.label);
   const active=op.state==='pending'||op.state==='stopping';
-  iconLabel(button,active?'close':'download',active?'Отменить':'Скачать');
+  iconLabel(button,active?'close':'download',active?(globalThis.StudioI18n?.t('Отменить')??'Отменить'):(globalThis.StudioI18n?.t('Скачать')??'Скачать'));
   button.setAttribute('aria-label',(active?'Отменить получение ':'Скачать ')+name);
   button.classList.toggle('fv-download-cancel',active);button.disabled=op.state==='stopping';
  }
@@ -104,21 +104,21 @@ function render(host,o){
   const compare=(a,b)=>{let c=0;if(fstate.sort==='size')c=(Number(a.size)||0)-(Number(b.size)||0);else if(fstate.sort==='date')c=(new Date(a.modified).getTime()||0)-(new Date(b.modified).getTime()||0);else if(fstate.sort==='type')c=TITLES[fileType(a)].localeCompare(TITLES[fileType(b)],'ru');else c=String(a.name).localeCompare(String(b.name),'ru',{numeric:true});return (c||String(a.name).localeCompare(String(b.name),'ru'))*(fstate.ascending?1:-1)};
   visible.sort(compare);list.className='fv-list'+(fstate.view==='grid'?' fv-grid':'');list.replaceChildren();downloadViews.clear();if(!busy)status(listStatus,'Показано '+visible.length+' из '+files.length+' файлов');
   if(!visible.length){list.append(el('div',files.length?'Нет файлов по выбранным фильтрам.':'Добавьте первый файл, чтобы начать обмен между устройствами.','fv-empty'));return}
-  if(fstate.view==='list'){const header=el('div',null,'fv-list-header');header.append(el('span','НАЗВАНИЕ'),el('span','КАТЕГОРИЯ'),el('span','РАЗМЕР / ДАТА'),el('span',''));list.append(header)}
+  if(fstate.view==='list'){const header=el('div',null,'fv-list-header');header.append(el('span',(globalThis.StudioI18n?.t('НАЗВАНИЕ')??'НАЗВАНИЕ')),el('span',(globalThis.StudioI18n?.t('КАТЕГОРИЯ')??'КАТЕГОРИЯ')),el('span',(globalThis.StudioI18n?.t('РАЗМЕР / ДАТА')??'РАЗМЕР / ДАТА')),el('span',''));list.append(header)}
   for(const f of visible){
    const t=fileType(f),card=el('article',null,'fv-file'),name=el('div',null,'fv-file-name'),text=el('div',null,'fv-file-text');text.append(el('strong',f.name),el('span',TITLES[t]+' • '+ext(f.name).toUpperCase(),'fv-muted'));name.append(iconBadge(el('span',null,'fv-file-icon fv-type-'+t),ICONS[t]),text);
    const cat=el('span',f.category||'Без категории','fv-file-cat'),meta=el('div',null,'fv-file-meta');meta.append(el('strong',bytes(f.size)),el('span',date(f.modified),'fv-muted'));
-   const down=iconLabel(btn('',()=>void download(f),'fv-button fv-download'),'download','Скачать');down.setAttribute('aria-label','Скачать '+f.name);card.append(name,cat,meta,down);list.append(card);const id=downloadKey(f);downloadViews.set(id,{button:down,meta,name:f.name,graph:null});paintDownload(id)
+   const down=iconLabel(btn('',()=>void download(f),'fv-button fv-download'),'download',(globalThis.StudioI18n?.t('Скачать')??'Скачать'));down.setAttribute('aria-label','Скачать '+f.name);card.append(name,cat,meta,down);list.append(card);const id=downloadKey(f);downloadViews.set(id,{button:down,meta,name:f.name,graph:null});paintDownload(id)
   }
  }
  function update(){num.textContent=String(files.length);size.textContent=bytes(files.reduce((s,f)=>s+(Number(f.size)||0),0));cats.textContent=String(categories.filter(c=>c.name).length);drawCategories();drawTypes();draw()}
  async function load(){
-  const seq=++loadSeq;busy=true;refresh.disabled=true;status(listStatus,'Обновляем список файлов…');
+  const seq=++loadSeq;busy=true;refresh.disabled=true;status(listStatus,(globalThis.StudioI18n?.t('Обновляем список файлов…')??'Обновляем список файлов…'));
   try{const r=await o.api('/file-library');if(!alive()||seq!==loadSeq)return;files=Array.isArray(r.files)?r.files.map(f=>({...f,category:f.category||''})):[];categories=Array.isArray(r.categories)?r.categories:[];if(fstate.category!==ALL&&fstate.category!==NONE&&!categories.some(c=>c.name===fstate.category))fstate.category=ALL;busy=false;update()}
   catch(e){if(alive()&&seq===loadSeq)status(listStatus,err(e),true)}
   finally{if(alive()&&seq===loadSeq){busy=false;refresh.disabled=uploading}}
  }
- catForm.addEventListener('submit',async e=>{e.preventDefault();const name=catinput.value.trim();if(!name||uploading)return;create.disabled=true;try{const r=await o.api('/file-library/category',{method:'POST',body:JSON.stringify({name})});if(!alive())return;catinput.value='';fstate.uploadCategory=r.name||name;await load();toast(o,'Категория создана')}catch(e){if(alive())toast(o,err(e),true)}finally{if(alive())create.disabled=uploading}});
+ catForm.addEventListener('submit',async e=>{e.preventDefault();const name=catinput.value.trim();if(!name||uploading)return;create.disabled=true;try{const r=await o.api('/file-library/category',{method:'POST',body:JSON.stringify({name})});if(!alive())return;catinput.value='';fstate.uploadCategory=r.name||name;await load();toast(o,(globalThis.StudioI18n?.t('Категория создана')??'Категория создана'))}catch(e){if(alive())toast(o,err(e),true)}finally{if(alive())create.disabled=uploading}});
  categorySelect.addEventListener('change',()=>{fstate.uploadCategory=categorySelect.value});
  search.addEventListener('input',()=>{fstate.search=search.value;draw()});sort.addEventListener('change',()=>{fstate.sort=sort.value;draw()});
  for(const event of ['dragenter','dragover'])drop.addEventListener(event,e=>{e.preventDefault();if(!uploading)drop.classList.add('fv-dragging')});
@@ -128,7 +128,7 @@ function render(host,o){
  async function sendFiles(items){
   if(!items.length||uploading)return;uploading=true;stop=false;const cat=categorySelect.value;
   for(const b of [choose,categorySelect,create,refresh])b.disabled=true;drop.setAttribute('aria-disabled','true');
-  const panel=el('div',null,'fv-upload-progress'),header=el('div',null,'fv-progress-head'),text=el('strong','Подготовка загрузки…'),visual=transferGraphic('upload'),cancel=btn('Остановить',()=>{stop=true;cancel.disabled=true;cancel.textContent='После текущего';visual.set('stopping','Завершаем текущую передачу…')},'fv-button fv-small'),progress=el('progress');
+  const panel=el('div',null,'fv-upload-progress'),header=el('div',null,'fv-progress-head'),text=el('strong',(globalThis.StudioI18n?.t('Подготовка загрузки…')??'Подготовка загрузки…')),visual=transferGraphic('upload'),cancel=btn((globalThis.StudioI18n?.t('Остановить')??'Остановить'),()=>{stop=true;cancel.disabled=true;cancel.textContent=(globalThis.StudioI18n?.t('После текущего')??'После текущего');visual.set('stopping','Завершаем текущую передачу…')},'fv-button fv-small'),progress=el('progress');
   progress.max=Math.max(items.length,1);progress.value=0;progress.setAttribute('aria-label','Обработано файлов из общего числа');visual.set('pending','Телефон или ноутбук → ваш ПК');header.append(text,cancel);panel.append(header,visual.box,progress);upstatus.replaceChildren(panel);
   const skipped=[];let ok=0,done=0;
   for(const f of items){
@@ -140,7 +140,7 @@ function render(host,o){
   }
   uploading=false;if(!alive())return;for(const b of [choose,categorySelect,create,refresh])b.disabled=false;drop.removeAttribute('aria-disabled');
   const result=el('div',null,'fv-upload-result'),state=stop?'stopped':skipped.length?(ok?'mixed':'error'):'done';visual.set(state,state==='stopped'?'Остановлено после текущего файла':state==='mixed'?'Часть файлов сохранена':state==='error'?'Файлы не сохранены':'Все файлы сохранены на ПК');result.append(el('strong',stop?'Загрузка остановлена':'Загрузка завершена'),el('span','Сохранено: '+ok+' · Пропущено: '+skipped.length),visual.box);
-  if(skipped.length){const more=el('details',null,'fv-skips'),ul=el('ul');more.append(el('summary','Причины пропуска'));for(const x of skipped.slice(0,40)){const li=el('li');li.append(el('strong',x.name),el('span',x.error));ul.append(li)}if(skipped.length>40)ul.append(el('li','Ещё '+(skipped.length-40)+' файлов'));more.append(ul);result.append(more)}
+  if(skipped.length){const more=el('details',null,'fv-skips'),ul=el('ul');more.append(el('summary',(globalThis.StudioI18n?.t('Причины пропуска')??'Причины пропуска')));for(const x of skipped.slice(0,40)){const li=el('li');li.append(el('strong',x.name),el('span',x.error));ul.append(li)}if(skipped.length>40)ul.append(el('li','Ещё '+(skipped.length-40)+' файлов'));more.append(ul);result.append(more)}
   upstatus.replaceChildren(result);await load();toast(o,ok?'Файлов сохранено на ПК: '+ok:'Новые файлы не сохранены',!ok)
  }
  drawCategories();drawTypes();void load()

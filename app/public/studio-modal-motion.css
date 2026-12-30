@@ -1,0 +1,61 @@
+/* Studio windows: native top-layer transitions, no extra backdrop or focus trap.
+   The fullscreen cosmos deliberately keeps its own geometry choreography. */
+@property --studio-modal-alpha {syntax:"<number>";inherits:false;initial-value:1}
+@property --studio-modal-scale {syntax:"<number>";inherits:false;initial-value:1}
+@property --studio-modal-offset {syntax:"<length>";inherits:false;initial-value:0px}
+dialog:not(.studio-cosmos-fullscreen) {
+  --studio-modal-ms:190ms;
+  --studio-modal-alpha:0;
+  --studio-modal-scale:.985;
+  --studio-modal-offset:5px;
+  opacity:var(--studio-modal-alpha);
+  scale:var(--studio-modal-scale);
+  translate:0 var(--studio-modal-offset);
+  animation:none!important;
+  transition:--studio-modal-alpha var(--studio-modal-ms) ease,--studio-modal-scale var(--studio-modal-ms) cubic-bezier(.2,.75,.2,1),--studio-modal-offset var(--studio-modal-ms) cubic-bezier(.2,.75,.2,1),display var(--studio-modal-ms) allow-discrete,overlay var(--studio-modal-ms) allow-discrete!important;
+}
+dialog:not(.studio-cosmos-fullscreen)[open] {--studio-modal-alpha:1;--studio-modal-scale:1;--studio-modal-offset:0px}
+@starting-style {
+  dialog:not(.studio-cosmos-fullscreen)[open] {--studio-modal-alpha:0;--studio-modal-scale:.985;--studio-modal-offset:5px}
+}
+dialog:not(.studio-cosmos-fullscreen)::backdrop {
+  --studio-modal-alpha:0;
+  opacity:var(--studio-modal-alpha);
+  transition:--studio-modal-alpha 190ms ease,display 190ms allow-discrete,overlay 190ms allow-discrete!important;
+}
+dialog:not(.studio-cosmos-fullscreen)[open]::backdrop {--studio-modal-alpha:1}
+@starting-style {dialog:not(.studio-cosmos-fullscreen)[open]::backdrop {--studio-modal-alpha:0}}
+dialog:not(.studio-cosmos-fullscreen):not([open]),[data-studio-modal-exiting] {pointer-events:none!important}
+dialog:not(.studio-cosmos-fullscreen):not([open])::backdrop {pointer-events:none}
+
+/* Existing nonmodal menus hidden by class/attribute have the same discrete
+   display transition; immediate logical hidden state/ARIA is unchanged. */
+:is(.composer-popover,.agent-dlg-tools,.theme-menu,.agent-dlg-message-menu,.agent-companion-panel,.agent-companion-dialog,.studio-popover-motion) {
+  --studio-modal-alpha:1;--studio-modal-scale:1;--studio-modal-offset:0px;
+  opacity:var(--studio-modal-alpha);scale:var(--studio-modal-scale);translate:0 var(--studio-modal-offset);
+  transition:--studio-modal-alpha 190ms ease,--studio-modal-scale 190ms ease,--studio-modal-offset 190ms ease,display 190ms allow-discrete,overlay 190ms allow-discrete!important;
+  animation:none!important;
+}
+:is(.composer-popover,.agent-dlg-tools,.theme-menu,.agent-companion-panel,.agent-companion-dialog,.studio-popover-motion):is(.hidden,[hidden]) {
+  --studio-modal-alpha:0;--studio-modal-scale:.985;--studio-modal-offset:4px;
+  pointer-events:none!important;interactivity:inert;
+}
+@starting-style {
+  :is(.composer-popover,.agent-dlg-tools,.theme-menu,.agent-dlg-message-menu,.agent-companion-panel,.agent-companion-dialog,.studio-popover-motion):not(.hidden):not([hidden]) {--studio-modal-alpha:0;--studio-modal-scale:.985;--studio-modal-offset:4px}
+}
+@media (prefers-reduced-motion:reduce) {
+  dialog:not(.studio-cosmos-fullscreen),dialog:not(.studio-cosmos-fullscreen)::backdrop,:is(.composer-popover,.agent-dlg-tools,.theme-menu,.agent-dlg-message-menu,.agent-companion-panel,.agent-companion-dialog,.studio-popover-motion) {transition:none!important;animation:none!important;scale:1;translate:0 0}
+}
+html:is(.motion-off,[data-motion=off],[data-motion=reduced]) :is(dialog:not(.studio-cosmos-fullscreen),.composer-popover,.agent-dlg-tools,.theme-menu,.agent-dlg-message-menu,.studio-popover-motion),
+html:is(.motion-off,[data-motion=off],[data-motion=reduced]) dialog:not(.studio-cosmos-fullscreen)::backdrop {transition:none!important;animation:none!important;scale:1;translate:0 0}
+
+/* Explicit retained paint box for legacy hidden utilities. */
+.studio-modal-hiding:is(.hidden,[hidden]){display:var(--studio-modal-display,block)!important;pointer-events:none!important;interactivity:inert;transition:none!important}
+.studio-agent-companion .studio-modal-hiding[hidden]{display:var(--studio-modal-display,block)!important}
+/* Native project context popover closes synchronously, with a retained top-layer fade. */
+.px-project-context-menu[popover] {--studio-modal-alpha:0;--studio-modal-scale:.985;--studio-modal-offset:4px;opacity:var(--studio-modal-alpha);scale:var(--studio-modal-scale);translate:0 var(--studio-modal-offset);transition:--studio-modal-alpha 190ms ease,--studio-modal-scale 190ms ease,--studio-modal-offset 190ms ease,display 190ms allow-discrete,overlay 190ms allow-discrete!important}
+.px-project-context-menu[popover]:popover-open {--studio-modal-alpha:1;--studio-modal-scale:1;--studio-modal-offset:0px}
+.px-project-context-menu[popover]:not(:popover-open){pointer-events:none!important}
+@starting-style {.px-project-context-menu[popover]:popover-open {--studio-modal-alpha:0;--studio-modal-scale:.985;--studio-modal-offset:4px}}
+@media(prefers-reduced-motion:reduce){.px-project-context-menu[popover]{transition:none!important}}
+html:is(.motion-off,[data-motion=off],[data-motion=reduced]) .px-project-context-menu[popover]{transition:none!important}

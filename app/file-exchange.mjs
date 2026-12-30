@@ -273,7 +273,7 @@ function singleParam(url,key) {
   return values[0];
 }
 
-export function createFileExchange({root,outputs,getJob,json,body}) {
+export function createFileExchange({root,outputs,getJob,json,body,getLanguage=()=> 'ru'}) {
   const base=path.join(root,'Files To(or)Frow Local Model');
   const folders=Object.freeze({
     input:path.join(base,'To Local Model'),
@@ -337,7 +337,7 @@ export function createFileExchange({root,outputs,getJob,json,body}) {
         if(choices[0]==='text'){
           if(payload.stepId!==undefined||!payload.text.trim())throw fault(400,'Укажите непустой текст ответа');
           const bytes=Buffer.from(payload.text,'utf8');if(bytes.length>MAX_TEXT)throw fault(413,'Текстовый результат превышает 1 МБ');
-          const name=validateName(payload.name??'Studio-ответ.md');
+          const name=validateName(payload.name??(getLanguage()==='ru'?'Studio-ответ.md':'Studio-answer.md'));
           if(!['.txt','.md'].includes(path.extname(name).toLowerCase()))throw fault(400,'Для текста используйте расширение .txt или .md');
           return json(res,201,await publishNew(folders.output,name,h=>writeAll(h,bytes)));
         }
@@ -393,9 +393,28 @@ const TYPE_GROUPS=Object.freeze({
   video:new Set('.mp4 .mov .webm .mkv .avi'.split(' ')),
   archive:new Set('.zip .7z .rar .tar .gz .bz2 .xz'.split(' '))
 });
-const AUTO_CATEGORY=Object.freeze({
-  document:'Документы',image:'Изображения',audio:'Аудио',video:'Видео',archive:'Архивы',other:'Другие'
+const AUTO_CATEGORIES=Object.freeze({
+  ru:Object.freeze({document:'Документы',image:'Изображения',audio:'Аудио',video:'Видео',archive:'Архивы',other:'Другие'}),
+  en:Object.freeze({document:'Documents',image:'Images',audio:'Audio',video:'Video',archive:'Archives',other:'Other'})
 });
+function categoryAlias(category){
+  for(const key of Object.keys(AUTO_CATEGORIES.ru)){
+    if(AUTO_CATEGORIES.ru[key]===category)return AUTO_CATEGORIES.en[key];
+    if(AUTO_CATEGORIES.en[key]===category)return AUTO_CATEGORIES.ru[key];
+  }
+  return null;
+}
+export async function ensureExchangeRoots(root){
+  const base=path.join(root,'Files To(or)Frow Local Model');
+  for(const dir of [base,path.join(base,'To Local Model'),path.join(base,'From Local Model'),path.join(base,'Files')]){
+    const parent=path.dirname(dir),before=await safeDirectory(parent);
+    if(!await statOrMissing(dir)){
+      try{await fs.mkdir(dir,{recursive:false})}catch(e){if(e.code!=='EEXIST')throw e}
+    }
+    await safeDirectory(dir);
+    if(!sameIdentity(before,await safeDirectory(parent)))throw fault(409,'File exchange directory changed.');
+  }
+}
 function fileType(name){
   const ext=path.extname(name).toLowerCase();
   return Object.keys(TYPE_GROUPS).find(key=>TYPE_GROUPS[key].has(ext))??'other';
@@ -436,7 +455,14 @@ async function existingCategory(root,category){
 }
 async function resolveCategory(root,category){
   if(category===''){await visibleDirectory(root);return root;}
-  return existingCategory(root,category);
+  try{return await existingCategory(root,category)}
+  catch(e){
+    // Historical chat references used the original category name. Only a
+    // missing known standard category may resolve to its exact bilingual alias.
+    const alias=categoryAlias(category);
+    if(e.status!==404||!alias||await statOrMissing(categoryPath(root,category)))throw e;
+    return existingCategory(root,alias);
+  }
 }
 async function listCategories(root){
   await safeDirectory(root,{native:false});
@@ -562,9 +588,9 @@ export async function readLibraryMediaAttachment(root,ref,signal){
     return raw;
   }finally{await handle.close();}
 }
-export function createFileLibrary({root,json,body}){
+export function createFileLibrary({root,json,body,getLanguage=()=> 'ru'}){
   const directory=path.join(root,'Files To(or)Frow Local Model','Files');
-  let active=0,writing=0;
+  let active=0,writing=0,migrating=false,pendingLocale=null;
   // Serialize new category creation: concurrent manual/automatic requests
   // cannot exceed the limit or race through a missing category decision.
   let categoryChain=Promise.resolve();
@@ -573,7 +599,54 @@ export function createFileLibrary({root,json,body}){
     categoryChain=result.catch(()=>{});
     return result;
   }
-  return async(req,res,url)=>{
+  async function localize(language){
+    if(!Object.hasOwn(AUTO_CATEGORIES,language))throw fault(400,'Unsupported language.');
+    if(active||migrating){pendingLocale=language;return {renamed:0,created:0,preserved:0,deferred:true}}
+    migrating=true;pendingLocale=null;
+    let renamed=0,created=0,preserved=0;
+    try{
+      const originalRoot=await visibleDirectory(directory);let categoryCount=null;
+      for(const type of Object.keys(AUTO_CATEGORIES[language])){
+        const name=AUTO_CATEGORIES[language][type],oldName=categoryAlias(name);
+        const target=categoryPath(directory,name),source=categoryPath(directory,oldName);
+        try{
+          const sourceInfo=await statOrMissing(source),targetInfo=await statOrMissing(target);
+          if(targetInfo){
+            // Fast path after restart: no modification or reading takes place.
+            // File operations still perform the complete visible-directory checks.
+            if(sourceInfo||!targetInfo.isDirectory()||targetInfo.isSymbolicLink())preserved++;
+            continue;
+          }
+          if(!sourceInfo){
+            if(categoryCount===null)categoryCount=(await listCategories(directory)).length;
+            if(categoryCount>=MAX_CATEGORIES||!sameIdentity(originalRoot,await safeDirectory(directory,{native:false}))){preserved++;continue}
+            try{await fs.mkdir(target,{recursive:false})}catch(e){if(e.code==='EEXIST'){preserved++;continue}throw e}
+            await visibleDirectory(target);categoryCount++;created++;continue;
+          }
+          await existingCategory(directory,oldName);
+          const parent=await visibleDirectory(directory);
+          // Only rename a normal first-level category whose complete contents
+          // are visible regular library files. Preserve unusual user data.
+          const entries=await fs.readdir(source,{withFileTypes:true});
+          if(entries.some(entry=>!entry.isFile()||entry.isSymbolicLink())||
+            (await listDirectory(source)).length!==entries.length){preserved++;continue}
+          if(!sameIdentity(parent,await visibleDirectory(directory))||!sameIdentity(sourceInfo,await safeDirectory(source))||await statOrMissing(target)){
+            preserved++;continue;
+          }
+          await fs.rename(source,target);
+          try{if(!sameIdentity(sourceInfo,await safeDirectory(await existingCategory(directory,name))))throw fault(409,'Category move not verified.')}
+          catch(e){
+            try{if(!await statOrMissing(source)&&sameIdentity(sourceInfo,await safeDirectory(target)))await fs.rename(target,source)}catch{}
+            throw e;
+          }
+          renamed++;
+        }catch{preserved++}
+      }
+      return {renamed,created,preserved,deferred:false};
+    }finally{migrating=false}
+  }
+  const handle=async(req,res,url)=>{
+    if(migrating)throw fault(409,'Language setup is finishing. Please try again.');
     if(active>=MAX_OPERATIONS)throw fault(429,'Слишком много одновременных файловых операций');
     active++;
     let write=false;
@@ -595,6 +668,9 @@ export function createFileLibrary({root,json,body}){
            Object.keys(payload).some(key=>key!=='name'))
           throw fault(400,'Укажите имя новой категории');
         const name=validateCategory(payload.name);
+        const locale=getLanguage();
+        if(Object.hasOwn(AUTO_CATEGORIES,locale)&&Object.values(AUTO_CATEGORIES[locale==='ru'?'en':'ru']).includes(name)&&!await statOrMissing(categoryPath(directory,name)))
+          throw fault(409,locale==='en'?'Use the standard category name for the selected language.':'Используйте стандартное название категории выбранного языка.');
         await serializedCategory(()=>createCategory(directory,name));
         return json(res,201,{name,count:0});
       }
@@ -606,9 +682,10 @@ export function createFileLibrary({root,json,body}){
       if(declared>MAX_UPLOAD){res.setHeader('Connection','close');throw fault(413,'Размер файла превышает 100 МБ');}
       let dir;
       if(category==='auto'){
-        category=AUTO_CATEGORY[fileType(name)];
+        const locale=getLanguage();if(!Object.hasOwn(AUTO_CATEGORIES,locale))throw fault(409,'Choose the Studio language before creating automatic categories.');
+        category=AUTO_CATEGORIES[locale][fileType(name)];
         dir=await serializedCategory(()=>createCategory(directory,category,{allowExisting:true}));
-      }else dir=await resolveCategory(directory,category);
+      }else{dir=await resolveCategory(directory,category);if(category!=='')category=path.basename(dir)}
       // Count all exposed files when opening the write slot. Two concurrent
       // uploads reserve an additional slot so the global cap cannot overflow.
       const current=await listLibrary(directory,{countOnly:true});
@@ -627,8 +704,10 @@ export function createFileLibrary({root,json,body}){
           throw fault(400,'Загрузка файла прервана');
       });
       return json(res,201,libraryMeta(result,category));
-    }finally{if(write)writing--;active--;}
+    }finally{if(write)writing--;active--;if(!active&&pendingLocale){const next=pendingLocale;pendingLocale=null;queueMicrotask(()=>localize(next).catch(()=>{}))}}
   };
+  handle.localize=localize;
+  return handle;
 }
 
 

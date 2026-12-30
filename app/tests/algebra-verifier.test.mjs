@@ -20,3 +20,16 @@ test('exact arithmetic refuses ambiguous dates, code, missing operators and unre
 test('calculator opt-in never replaces direct model API or requests with files and context',()=>{
  const messages=[{role:'user',content:'17+25'}],input={useExactCalculator:true,messages,webSources:[]};assert.equal(chatCalc(input)?.text,'42');for(const extra of [{useExactCalculator:false},{reasoning:true},{projectId:'p'},{webSources:[{}]},{messages:[{role:'system',content:'Do not calculate'},...messages]},{messages:[{...messages[0],images:['a']}]},{personaDesign:true},{visualIntent:'chart'},{sources:null}])assert.equal(chatCalc({...input,...extra}),null,JSON.stringify(extra));assert.equal(chatCalc({messages}),null);
 });
+
+test('reported natural quadratic request preserves requested discriminator and both exact substitutions',()=>{
+ const p='Реши квадратное уравнение 2x² − 7x + 3 = 0. Найди оба корня, объясни дискриминант и выполни проверку подстановкой.';
+ const r=solve(p);assert.deepEqual(r.roots,['1/2','3']);assert.match(r.text,/Дискриминант D = b² − 4ac = \(-7\)² − 4·\(2\)·\(3\) = 25/);assert.match(r.text,/x = 1\/2:.*левая часть = 0, правая часть = 0/);assert.match(r.text,/x = 3:.*левая часть = 0, правая часть = 0/);
+ assert.equal(chatCalc({messages:[{role:'user',content:p}],useExactCalculator:true}).text,r.text);
+ assert.equal(solve(p+' Потом создай видео.'),null);
+ assert.equal(solve(p+' x=4'),null);
+});
+test('quadratic explanatory clauses accepted in English and explicit irrational verification',()=>{
+ const r=solve('Solve the quadratic equation x²=2. Find both roots, explain the discriminant and verify both roots by substitution.');
+ assert.equal(r.kind,'two');assert.match(r.text,/D = b² − 4ac/);assert.match(r.text,/D − b² \+ 4ac/);
+ assert.equal(solve('Solve x=2 and generate an image.'),null);
+});

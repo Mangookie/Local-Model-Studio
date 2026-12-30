@@ -71,7 +71,7 @@ function mount(textarea,{api,statusHost,debounce=210}={}){
   mirror.append(document.createTextNode(text.slice(offset)+'\u200b'));syncGeometry();
  }
  function clear(){checkedValue=textarea.value;issues=[];limited=false;mirror.replaceChildren();mirror.hidden=true;updateBadge();closeDialog();}
- function closeDialog(restoreFocus=false){if(!dialog)return;const d=dialog;dialog=null;focusIssue=null;anchor=null;badge.setAttribute('aria-expanded','false');if(d.open)d.close();d.remove();if(restoreFocus&&textarea.isConnected)textarea.focus();}
+ function closeDialog(restoreFocus=false){if(!dialog)return;const d=dialog;dialog=null;focusIssue=null;anchor=null;badge.setAttribute('aria-expanded','false');if(d.open)d.close();window.StudioModalMotion.remove(d);if(restoreFocus&&textarea.isConnected)textarea.focus();}
  function renderDialog(){
   if(!dialog)return;
   if(checkedValue!==textarea.value)return closeDialog();
@@ -81,7 +81,7 @@ function mount(textarea,{api,statusHost,debounce=210}={}){
   d.replaceChildren();
   const head=el('div','chat-dialog-head studio-spell-heading'),intro=el('div');
   intro.append(el('h3',null,focusIssue===null?'Орфография · '+issues.length:'Исправить слово'),el('p',null,'Локальные словари RU / EN. Замена только по нажатию.'));
-  const close=button('×','ghost chat-dialog-close');close.setAttribute('aria-label','Закрыть подсказки');close.onclick=()=>closeDialog(true);head.append(intro,close);d.append(head);
+  const close=button('×','ghost chat-dialog-close');close.setAttribute('aria-label',(globalThis.StudioI18n?.t('Закрыть подсказки')??'Закрыть подсказки'));close.onclick=()=>closeDialog(true);head.append(intro,close);d.append(head);
   function apply(replacements){
    if(textarea.value!==snapshot){closeDialog();schedule();return}
    const previous=snapshot,from=focusIssue;
@@ -112,7 +112,7 @@ function mount(textarea,{api,statusHost,debounce=210}={}){
    const actions=el('div','studio-spell-suggestions');
    for(const suggestion of issue.suggestions){const b=button(suggestion,'ghost small-button studio-spell-suggestion');b.onclick=()=>apply([{issue,replacement:suggestion}]);actions.append(b)}
    if(!issue.suggestions.length)actions.append(el('small',null,'Нет готового варианта'));
-   const ignore=button('Пропустить','ghost small-button studio-spell-ignore');ignore.onclick=()=>{
+   const ignore=button((globalThis.StudioI18n?.t('Пропустить')??'Пропустить'),'ghost small-button studio-spell-ignore');ignore.onclick=()=>{
     ignored.add(issue.language+':'+word);issues=issues.filter(x=>!(x.language===issue.language&&snapshot.slice(x.start,x.start+x.length)===word));updateBadge();paint();if(dialog)renderDialog();
    };actions.append(ignore);row.append(actions);list.append(row);
   }
@@ -122,7 +122,7 @@ function mount(textarea,{api,statusHost,debounce=210}={}){
   if(!issues.length||checkedValue!==textarea.value)return;
   if(dialog&&start===null&&focusIssue===null){closeDialog(true);return}
   closeDialog();focusIssue=start;anchor=point;
-  const d=el('dialog','studio-spell-dialog');dialog=d;d.setAttribute('aria-label','Локальная проверка орфографии');d.setAttribute('aria-modal','false');document.body.append(d);
+  const d=el('dialog','studio-spell-dialog');dialog=d;d.setAttribute('aria-label',(globalThis.StudioI18n?.t('Локальная проверка орфографии')??'Локальная проверка орфографии'));d.setAttribute('aria-modal','false');document.body.append(d);
   badge.setAttribute('aria-expanded','true');
   d.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeDialog(true)}});
   if(typeof d.show==='function'){d.show();renderDialog();d.querySelector('.chat-dialog-close')?.focus();placeDialog()}else closeDialog();

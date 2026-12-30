@@ -1,0 +1,53 @@
+/* Keep the live globe alive while moving its viewport; the dialog owns focus. */
+html.studio-cosmos-open{overflow:hidden}
+.studio-cosmos-placeholder{width:100%;flex:none;min-width:0;pointer-events:none;visibility:hidden}
+.studio-cosmos-fullscreen{
+  position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100%;
+  margin:0;padding:0;border:0;border-radius:0;overflow:hidden;
+  color:var(--text);background:transparent;isolation:isolate;transition:background-color 380ms;
+}
+.studio-cosmos-fullscreen::backdrop{background:transparent;transition:background-color 380ms}
+.studio-cosmos-fullscreen.is-expanded,.studio-cosmos-fullscreen.is-expanded::backdrop{background-color:var(--panel)}
+.studio-cosmos-fullscreen .studio-cosmos-frame{
+  position:absolute;overflow:hidden;
+  transition:top 480ms cubic-bezier(.22,.75,.22,1),left 480ms cubic-bezier(.22,.75,.22,1),right 480ms cubic-bezier(.22,.75,.22,1),bottom 480ms cubic-bezier(.22,.75,.22,1);
+}
+.studio-cosmos-fullscreen .particle-globe{
+  height:100%;width:100%;position:relative;border-radius:0;touch-action:none;outline:none;
+  background:radial-gradient(ellipse at 48% 50%,var(--planet-halo-a,transparent),transparent 74%);
+}
+.studio-cosmos-fullscreen .particle-globe:focus,.studio-cosmos-fullscreen .particle-globe:focus-visible{outline:none!important;box-shadow:none}
+.studio-cosmos-fullscreen .particle-globe[data-zone=core],
+.studio-cosmos-fullscreen .particle-globe[data-zone=rim],
+.studio-cosmos-fullscreen .particle-globe[data-zone=sun],
+.studio-cosmos-fullscreen .particle-globe[data-zone^=ring],
+.studio-cosmos-fullscreen .particle-globe[data-zone^=rock]{cursor:pointer}
+.studio-cosmos-fullscreen .particle-globe[data-zone=space]{cursor:zoom-out}
+.studio-cosmos-fullscreen .particle-globe[data-zone=drag]{cursor:grabbing}
+.studio-cosmos-fullscreen .particle-globe::before{display:none}
+.studio-cosmos-fullscreen.is-restored,.studio-cosmos-fullscreen.is-restored::backdrop,.studio-cosmos-fullscreen.is-restored .studio-cosmos-frame{transition:none}
+@media(prefers-reduced-motion:reduce){
+  .studio-cosmos-fullscreen,.studio-cosmos-fullscreen::backdrop,.studio-cosmos-fullscreen .studio-cosmos-frame{transition:none}
+}
+html.motion-off .studio-cosmos-fullscreen,html.motion-off .studio-cosmos-fullscreen::backdrop,html.motion-off .studio-cosmos-fullscreen .studio-cosmos-frame{transition:none}
+
+/* Home scene footer: matching text rows, a centered icon, and natural wrapping on small cards. */
+#shell[data-page="home"] .planet-meta{align-items:flex-start;column-gap:14px;row-gap:7px}
+#shell[data-page="home"] .planet-count,
+#shell[data-page="home"] .planet-hint-copy{grid-template-rows:minmax(14px,auto) minmax(14px,auto);gap:3px;line-height:14px;min-width:0}
+#shell[data-page="home"] .planet-kicker,
+#shell[data-page="home"] .planet-readout,
+#shell[data-page="home"] .planet-hint-copy strong,
+#shell[data-page="home"] .planet-hint-copy small{font-size:10px;line-height:14px;min-height:0;margin:0}
+#shell[data-page="home"] .planet-hint-copy strong{font-weight:700}
+#shell[data-page="home"] .planet-hint-copy small{font-weight:550}
+#shell[data-page="home"] .planet-hint{align-items:center;min-width:0;max-width:100%}
+#shell[data-page="home"] .planet-hint .line-icon{align-self:center;flex:none;width:15px;height:15px}
+@media(max-width:760px){
+  #shell[data-page="home"] .planet-meta{column-gap:9px;row-gap:5px}
+  #shell[data-page="home"] .planet-kicker,
+  #shell[data-page="home"] .planet-readout,
+  #shell[data-page="home"] .planet-hint-copy strong,
+  #shell[data-page="home"] .planet-hint-copy small{font-size:9px}
+  #shell[data-page="home"] .planet-hint-copy small{white-space:normal;overflow-wrap:anywhere}
+}

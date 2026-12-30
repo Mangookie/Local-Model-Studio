@@ -25,9 +25,17 @@ export function visualGuide(kind){
   if(kind!=='chart')return '';
   return 'Для точного интерактивного графика после объяснения верни ОДИН JSON-объект в отдельном Markdown-блоке с языком studio-chart. Формула: {"type":"function","title":"График","domain":[-5,5],"series":[{"name":"f(x)","expression":"a*x^2+b"}],"parameters":[{"name":"a","min":-3,"max":3,"step":0.1,"value":1},{"name":"b","min":-3,"max":3,"step":0.1,"value":0}]}. Данные: {"type":"bar","title":"Сравнение","labels":["A","B"],"series":[{"name":"Значения","values":[5,8]}]}. Также type line, pie, histogram, table; scatter: series:[{"name":"Точки","points":[[1,2],[2,4]]}]. Формулы используют x, параметры, + - * / ^, sin/cos/tan/sqrt/abs/exp/ln; умножение явно. Для уравнения F(x)=0 строй F(x) и линию y=0. Не соединяй разрывы функции. Только данные задачи, не выдумывай числа. Не используй Python/JS или HTML вместо JSON. Не обещай код или внешние библиотеки: график уже будет интерактивным в чате. Объясни свойства именно запрошенной формулы. Если данных недостаточно, объясни это.';
 }
+// A standalone social turn has no data to visualize. Keep automatic charts
+// for ambiguous follow-ups, tasks, attachments, and every explicit format.
+const socialTurn=/^(?:(?:привет(?:ик|ствую)?|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер)|hello|hi|hey|good (?:morning|evening|afternoon|night))(?:[,.!? ]+(?:как (?:у тебя )?дела|как ты|how are you))?|как (?:у тебя )?дела|как ты|ты (?:тут|здесь|на связи)|спасибо(?: большое)?|большое спасибо|благодарю|пока|до свидания|спокойной ночи|how are you|are you there|thanks(?: a lot)?|thank you|goodbye|bye)[\s.!?…👋🙂😊]*$/iu;
+const plainEdit=/^(?:переведи на (?:русский|английский)|исправь (?:опечатки|орфографию)|поставь знаки препинания|translate (?:to|into) (?:english|russian)|(?:correct|fix) (?:the )?(?:spelling|typos))\s*[:—-]\s*[\p{L}\p{M} ,.!?'’«»\-]{1,80}$/iu;
 export function addVisualGuide(messages,kind,originalPrompt){
   const source=String(originalPrompt??messages.findLast(m=>m.role==='user')?.content??'');
   const resolved=kind??'auto';
+  if(resolved==='auto'&&source.length<=120){
+    const last=messages.at(-1),text=source.trim();
+    if(last?.role==='user'&&last.content===source&&!last.images?.length&&(socialTurn.test(text)||plainEdit.test(text)))return messages;
+  }
   // When the original formula is safely parsed, Studio draws it itself. Do not
   // spend small-model context and tokens hallucinating a second chart or code.
   const deterministic=(resolved==='chart'||(resolved==='auto'&&autoChartCue.test(source)))&&!visualOptOut(source)&&!/(?:напиши|приведи|покажи|создай|сгенерируй)\s+(?:программный\s+)?код|\b(?:write|show|generate)\s+(?:the\s+)?code\b/iu.test(source)&&explicitFormulaChart(source,true);

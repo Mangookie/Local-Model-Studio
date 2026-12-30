@@ -8,6 +8,7 @@
   {"id":"gpt-oss:20b","label":"GPT-OSS · 20B","kind":"chat","size":"14 ГБ","description":"Рассуждения и математические задачи","tier":"Эксперимент"},
   {"id":"qwen3.8:27b-q2","label":"Qwen 3.8 · 27B Q2","kind":"chat","size":"10,8 ГБ","description":"Сжатая модель для сложных задач","tier":"Эксперимент"},
   {"id":"qwen4:35b-a3b","label":"Qwen 4 · 35B-A3B","kind":"chat","size":"37 ГБ","description":"Новейшее поколение Qwen","tier":"Эксперимент"},
+  {"id":"sd15-onnx-dml","label":"Stable Diffusion 1.5 · DirectML","kind":"image","size":"2,7 ГБ","description":"Локальные изображения 512×512 через подписанный DirectML. Без PyTorch.","tier":"Качество","workflow":"sd15-onnx-dml"},
   {"id":"Realistic_Vision_V6.0_NV_B1.safetensors","label":"Realistic Vision V6","kind":"image","size":"4,27 ГБ","description":"Фотореалистичные изображения","tier":"Качество"},
   {"id":"DreamShaper_8_pruned.safetensors","label":"DreamShaper 8","kind":"image","size":"2,13 ГБ","description":"Иллюстрации и концепт-арт","tier":"Качество"},
   {"id":"qwen_image_2.1_turbo_int8_convrot.safetensors","label":"Qwen-Image 2.1 Turbo","kind":"image","size":"16,1 ГиБ","description":"Генерация изображений по тексту, 8 шагов. Требует не менее 24 ГиБ свободной ОЗУ; на слабых ПК запуск заблокирован.","tier":"Тяжёлый","workflow":"qwen-image21"},
@@ -15,9 +16,10 @@
   {"id":"realesrgan-x4plus","label":"Real-ESRGAN","kind":"upscale","size":"~70 МБ","description":"Улучшение деталей и разрешения фото","tier":"Быстрый"},
   {"id":"animatediff","label":"AnimateDiff","kind":"video","size":"1,82 ГБ","description":"Короткие анимации по описанию","tier":"Эксперимент"},
   {"id":"rife-v4","label":"RIFE","kind":"interpolate","size":"~100 МБ","description":"Промежуточные кадры видео","tier":"Качество"},
+  {"id":"whisper-base","label":"Whisper Base","kind":"transcription","size":"141 МиБ","description":"Быстрое локальное распознавание коротких реплик, с автоматическим переходом на Small при необходимости.","tier":"Быстрый"},
   {"id":"whisper-small","label":"Whisper Small","kind":"transcription","size":"~500 МБ","description":"Речь в текст и субтитры","tier":"Быстрый"},
   {"id":"silero-ru","label":"Silero TTS","kind":"speech","size":"~100 МБ","description":"Русская озвучка","tier":"Быстрый"},
-{"id":"qwen3.5:0.8b","label":"Qwen 3.5 · 0.8B","kind":"chat","tier":"Быстрый","size":"1,2–1,3 ГБ","description":"Лёгкие задачи, изображения и простые вызовы инструментов. Качество ниже крупных моделей."},
- {"id":"qwen3-embedding:0.6b","label":"Qwen3 Embedding · 0.6B","kind":"embedding","tier":"Быстрый","size":"639 МБ","description":"Локальный смысловой поиск по фрагментам выбранного проекта. Не разговорная модель."},
- {"id":"pp-ocrv5-mobile-ru","label":"OCR · Русский / English","kind":"ocr","tier":"Быстрый","size":"CPU","description":"Локальное распознавание текста на изображениях; активный движок указан в результатах проверок."}
+  {"id":"qwen3.5:0.8b","label":"Qwen 3.5 · 0.8B","kind":"chat","tier":"Быстрый","size":"1,2–1,3 ГБ","description":"Лёгкие задачи, изображения и простые вызовы инструментов. Качество ниже крупных моделей."},
+  {"id":"qwen3-embedding:0.6b","label":"Qwen3 Embedding · 0.6B","kind":"embedding","tier":"Быстрый","size":"639 МБ","description":"Локальный смысловой поиск по фрагментам выбранного проекта. Не разговорная модель."},
+  {"id":"pp-ocrv5-mobile-ru","label":"OCR · Русский / English","kind":"ocr","tier":"Быстрый","size":"CPU","description":"Локальное распознавание текста на изображениях; активный движок указан в результатах проверок."}
 ]

@@ -32,27 +32,3 @@ html[data-boot="recovering"] body{overflow:hidden}
 .studio-toast-stack{position:fixed;right:22px;top:max(22px,env(safe-area-inset-top));bottom:auto;display:grid;gap:8px;z-index:90;pointer-events:none;width:min(440px,calc(100vw - 24px))}
 .studio-toast-stack .studio-toast{position:relative;right:auto;bottom:auto;pointer-events:auto;width:100%}
 @media(max-width:420px){.studio-toast-stack{right:12px;top:max(12px,env(safe-area-inset-top));bottom:auto}}
-/* Sidebar group disclosures: one set of page controls, with smooth height and
-   no duplicate navigation. Headers remain reachable when every group is closed. */
-.studio-sidebar #nav .studio-nav-group{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0;flex:none}
-.studio-sidebar #nav .studio-nav-group-toggle{min-width:0;width:100%;min-height:32px;display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;justify-content:flex-start;background:transparent;color:var(--muted);border:1px solid transparent;text-align:left;white-space:nowrap;box-shadow:none}
-.studio-sidebar #nav .studio-nav-group-toggle:not(:disabled):hover{background:var(--panel-2);color:var(--text);border-color:transparent;transform:none}
-.studio-sidebar #nav .studio-nav-group-toggle:focus-visible{outline-offset:-2px}
-.studio-nav-group-title{flex:none;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;line-height:1.4}
-.studio-nav-group-current{display:none;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;letter-spacing:normal;color:var(--accent);font-weight:550;text-transform:none}
-.studio-nav-group-chevron{width:14px;height:14px;flex:none;margin-inline-start:auto;opacity:.72;transition:transform 260ms cubic-bezier(.2,.8,.24,1),opacity 160ms ease}
-.studio-nav-group-toggle:hover .studio-nav-group-chevron{opacity:1}
-.studio-nav-group.is-collapsed .studio-nav-group-chevron{transform:rotate(-90deg)}
-.studio-nav-group.is-collapsed.contains-current-page .studio-nav-group-toggle{background:var(--nav-active);color:var(--text)}
-/* Collapsed headers show only the group name; active-page text remains available via the header tooltip and accessible label. */
-.studio-nav-group-panel{display:grid;grid-template-rows:1fr;min-width:0;min-height:0;overflow:hidden;visibility:visible;opacity:1;transition:grid-template-rows 280ms cubic-bezier(.2,.8,.24,1),opacity 190ms ease,visibility 0s linear}
-.studio-nav-group.is-collapsed .studio-nav-group-panel{grid-template-rows:0fr;opacity:0;visibility:hidden;pointer-events:none;transition-delay:0s,0s,280ms}
-.studio-nav-group-links{min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:3px}
-.studio-nav-group-links button:focus-visible{outline-offset:-3px}
-@media(max-width:760px){
- .studio-sidebar #nav .studio-nav-group{grid-template-columns:minmax(0,1fr);gap:4px}
- .studio-sidebar #nav .studio-nav-group-toggle{min-height:44px;padding:8px 9px}
- .studio-nav-group-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-content:start}
-}
-@media(max-width:350px){.studio-nav-group-links{grid-template-columns:minmax(0,1fr)}}
-@media(prefers-reduced-motion:reduce){.studio-nav-group-panel,.studio-nav-group-chevron{transition:none!important}}

@@ -1,0 +1,87 @@
+/* The character is itself the control: no card, name, status dot or hide button. */
+.studio-agent-companion{position:fixed;left:0;top:0;width:var(--agent-size,58px);height:var(--agent-size,58px);transform:translate3d(var(--agent-x,calc(100vw - 70px)),var(--agent-y,65vh),0);z-index:58;pointer-events:none;isolation:isolate;transition:transform var(--agent-flight-ms,1100ms) cubic-bezier(.32,.08,.23,.96),width var(--agent-flight-ms,1100ms) cubic-bezier(.32,.08,.23,.96),height var(--agent-flight-ms,1100ms) cubic-bezier(.32,.08,.23,.96)}
+.studio-agent-companion[hidden],.studio-agent-companion [hidden]{display:none!important}
+.studio-agent-companion .agent-companion-avatar-button{pointer-events:auto!important;display:grid;place-items:center;position:relative;z-index:2;width:100%;height:100%;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;color:var(--text);border:0!important;background:transparent!important;box-shadow:none!important;border-radius:50%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.studio-agent-companion .agent-companion-avatar-button:hover,.studio-agent-companion .agent-companion-avatar-button:active{background:transparent!important;box-shadow:none!important}
+.studio-agent-companion .agent-companion-avatar-button:focus,.studio-agent-companion .agent-companion-avatar-button:focus-visible{outline:none!important;box-shadow:none!important}
+.studio-agent-companion[data-keyboard-focus=true] .agent-companion-avatar-button:focus-visible .agent-companion-art{filter:drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 5px var(--accent))}
+.studio-agent-companion .agent-companion-art{width:calc(100% - 8px);height:calc(100% - 8px);display:grid;place-items:center;pointer-events:none;position:relative;animation:agent-companion-hover 3.6s ease-in-out infinite;transform-origin:50% 50%;rotate:var(--agent-bank,0deg);transition:filter 200ms,rotate 480ms ease-in-out;border-radius:16px}
+.studio-agent-companion .agent-companion-art .persona-art{background:none!important;box-shadow:none!important}
+.studio-agent-companion .agent-companion-art img{width:100%;height:100%;object-fit:contain;display:block}
+.studio-agent-companion .agent-companion-fallback{width:63%;height:55%;display:flex;align-items:center;justify-content:center;gap:7px;background:linear-gradient(145deg,#e1b5b1,#9b8cbf);border-radius:45%;box-shadow:0 4px 8px #0002}
+.studio-agent-companion .agent-companion-eye{display:block;width:4px;height:7px;border-radius:3px;background:#423349}
+.studio-agent-companion .agent-companion-question{width:88%;height:88%;shape-rendering:crispEdges;image-rendering:pixelated;filter:drop-shadow(0 3px 4px #0002)}
+.studio-agent-companion .question-main{fill:var(--accent)}
+.studio-agent-companion .question-light{fill:color-mix(in srgb,var(--accent) 70%,var(--text))}
+.studio-agent-companion .agent-companion-activity{position:absolute;z-index:3;right:-1px;top:-3px;color:var(--accent);text-shadow:0 1px 5px var(--bg);font:800 clamp(12px,calc(var(--agent-size,58px)*.25),20px)/1 system-ui;pointer-events:none;animation:agent-activity-enter 230ms ease-out both}
+.studio-agent-companion[data-activity=working] .agent-companion-activity{animation:agent-activity-turn 2.4s linear infinite}
+.studio-agent-companion[data-activity=success] .agent-companion-activity{color:var(--success,#86c2a8)}
+.studio-agent-companion[data-activity=error] .agent-companion-activity,.studio-agent-companion[data-activity=recording] .agent-companion-activity{color:var(--danger,#d77e74)}
+.studio-agent-companion .agent-companion-ring{position:absolute;z-index:1;left:50%;top:50%;overflow:visible;transform:translate(-50%,-50%);pointer-events:none;shape-rendering:geometricPrecision;image-rendering:auto;animation:agent-ring-enter 360ms cubic-bezier(.2,.88,.25,1.18) backwards}
+.studio-agent-companion .agent-ring-sector{pointer-events:none;cursor:pointer;outline:none}
+.studio-agent-companion .agent-ring-slice{pointer-events:visiblePainted;fill:color-mix(in srgb,var(--panel-2) 95%,var(--accent) 5%);stroke:var(--border);stroke-width:1.15;transition:fill 150ms,stroke 150ms}
+.studio-agent-companion .agent-ring-sector:hover .agent-ring-slice,.studio-agent-companion .agent-ring-sector:focus-visible .agent-ring-slice{fill:color-mix(in srgb,var(--panel-2) 72%,var(--accent) 28%);stroke:var(--accent);stroke-width:1.7}
+.studio-agent-companion .agent-ring-icon{pointer-events:none;fill:none;stroke:var(--text);stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;shape-rendering:geometricPrecision}
+.studio-agent-companion .agent-ring-dot{fill:var(--text);stroke:none}
+.studio-agent-companion.is-ring-open{z-index:82}
+.studio-agent-companion.is-ring-open .agent-companion-avatar-button{cursor:pointer}
+.studio-agent-companion.is-ring-open .agent-companion-art,.studio-agent-companion.is-open .agent-companion-art,.studio-agent-companion.is-dragging .agent-companion-art{animation-play-state:paused}
+.studio-agent-companion.is-redocking,.studio-agent-companion.is-dragging,.studio-agent-companion.is-curved-flight{transition:none!important}
+.studio-agent-companion.is-dragging .agent-companion-avatar-button{cursor:grabbing}
+.studio-agent-companion.is-arriving .agent-companion-avatar-button{animation:agent-arrive 200ms ease-out both}
+.studio-agent-companion.is-paused *,html.motion-off .studio-agent-companion *{animation-play-state:paused!important}
+.studio-agent-companion.is-paused,html.motion-off .studio-agent-companion{transition:none}
+.studio-agent-companion.is-travelling .agent-companion-avatar-button,.studio-agent-companion.is-escaping .agent-companion-avatar-button{pointer-events:none!important}
+@keyframes agent-companion-hover{
+  0%,100%{transform:translate(0,1px) scale(.98,1)}
+  25%{transform:translate(1px,-1px) scale(1,.99)}
+  50%{transform:translate(0,-3px) scale(1.015,1.01)}
+  75%{transform:translate(-1px,-1px) scale(1,.99)}
+}
+@keyframes agent-activity-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@keyframes agent-activity-turn{to{transform:rotate(360deg)}}
+@keyframes agent-ring-enter{from{opacity:0;transform:translate(-50%,-50%) scale(.52) rotate(-14deg)}to{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}}
+@keyframes agent-arrive{from{opacity:.15}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.studio-agent-companion,.studio-agent-companion *{transition:none!important;animation:none!important}}
+.studio-agent-companion .agent-companion-ring.is-closing{animation:agent-ring-out 180ms ease-in both}
+.studio-agent-companion .agent-companion-ring.is-closing .agent-ring-slice{pointer-events:none}
+@keyframes agent-ring-out{from{opacity:1;transform:translate(-50%,-50%) scale(1)}to{opacity:0;transform:translate(-50%,-50%) scale(.78)}}
+
+.studio-agent-companion.is-ring-open .agent-companion-art,.studio-agent-companion.is-open .agent-companion-art{animation-play-state:paused!important;transform:none;rotate:0deg}
+
+/* Compact persistent conversation is anchored to the real avatar, not the
+   page grid. It remains an ordinary non-modal region, never a capture surface. */
+.studio-agent-companion.is-open{z-index:84}
+.studio-agent-companion .agent-companion-dialog{position:absolute;left:var(--compact-left,70px);top:var(--compact-top,0px);width:var(--compact-width,360px);height:var(--compact-height,400px);display:flex;flex-direction:column;min-width:0;min-height:0;pointer-events:auto;isolation:isolate;border:1px solid color-mix(in srgb,var(--border) 84%,var(--accent) 16%);border-radius:19px;background:color-mix(in srgb,var(--panel) 95%,var(--accent) 5%);box-shadow:0 12px 40px #0003,0 1px 5px #0002;overflow:hidden;animation:agent-compact-in 180ms ease-out both}
+.studio-agent-companion .agent-companion-dialog-header{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:8px 10px 7px 13px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel-2) 85%,var(--accent) 15%)}
+.studio-agent-companion .agent-companion-dialog-title{font:650 13px/1.2 system-ui;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studio-agent-companion .agent-companion-dialog-actions{display:flex;align-items:center;gap:5px;flex-shrink:0}
+.studio-agent-companion .agent-companion-dialog-control{pointer-events:auto!important;display:grid;place-items:center;flex:0 0 29px;width:29px;height:29px;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;border:1px solid var(--border)!important;border-radius:9px!important;background:var(--panel)!important;color:var(--text)!important;box-shadow:none!important;font:600 19px/1 system-ui;cursor:pointer}
+.studio-agent-companion .agent-companion-dialog-control:hover,.studio-agent-companion .agent-companion-dialog-control:focus-visible{background:var(--accent-soft)!important;outline:1px solid var(--accent)}
+.studio-agent-companion .agent-companion-dialog-body{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden;padding:0}
+.studio-agent-companion .agent-companion-dialog-body>.agent-dlg-studio{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;width:100%;height:100%;max-width:none;margin:0;gap:0}
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-layout,.studio-agent-companion .agent-companion-dialog-body .agent-dlg-conversation{min-width:0;min-height:0;flex:1;height:100%}
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-log{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.studio-agent-companion .agent-ring-sector.is-waiting-click .agent-ring-slice{fill:color-mix(in srgb,var(--panel-2) 68%,var(--accent) 32%);stroke:var(--accent);stroke-width:1.6}
+@keyframes agent-compact-in{from{opacity:0;transform:translateY(3px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+/* The anchored wrapper owns the header; the hidden native expand control remains callable to transfer its draft. */
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-studio.is-compact .agent-dlg-chat-header{display:none!important}
+
+/* The conversation log must yield to the input on short viewports. */
+.studio-agent-companion .agent-companion-dialog-body{flex:1 1 0;height:auto;min-height:0}
+.studio-agent-companion .agent-companion-dialog-body>.agent-dlg-studio{flex:1 1 0;min-height:0;max-height:100%}
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-layout,.studio-agent-companion .agent-companion-dialog-body .agent-dlg-conversation.chat-main{display:flex;flex:1 1 0;min-height:0;height:100%;max-height:100%;overflow:hidden}
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-conversation.chat-main{flex-direction:column}
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-log.conversation-log{flex:1 1 0!important;min-height:0!important;height:auto!important;max-height:none;overflow-y:auto}
+.studio-agent-companion .agent-companion-dialog-body .agent-dlg-composer.chat-composer{flex:0 0 auto;min-height:0}
+
+/* A discrete circular touch/hover halo, not the global square button surface.
+   The sprite and pointer box stay uncropped; the halo sits behind the art. */
+.studio-agent-companion .agent-companion-avatar-button{border-radius:50%!important;isolation:isolate;overflow:visible!important;-webkit-tap-highlight-color:transparent}
+.studio-agent-companion .agent-companion-avatar-button::before{content:"";position:absolute;inset:2px;z-index:-1;pointer-events:none;border-radius:50%;background:radial-gradient(circle at center,color-mix(in srgb,var(--accent) 15%,transparent) 0%,color-mix(in srgb,var(--accent) 7%,transparent) 54%,transparent 73%);box-shadow:none;opacity:0;transform:scale(.88);transition:opacity 170ms ease-out,transform 190ms ease-out}
+@media(hover:hover) and (pointer:fine){.studio-agent-companion .agent-companion-avatar-button:hover::before{opacity:.68;transform:scale(1)}}
+.studio-agent-companion .agent-companion-avatar-button:active::before,.studio-agent-companion.is-ring-open .agent-companion-avatar-button::before{opacity:1;transform:scale(1)}
+.studio-agent-companion[data-keyboard-focus=true] .agent-companion-avatar-button:focus-visible::before{opacity:1;transform:scale(1);box-shadow:0 0 0 1.5px var(--accent),0 0 11px color-mix(in srgb,var(--accent) 34%,transparent)}
+.studio-agent-companion[data-keyboard-focus=true] .agent-companion-avatar-button:focus-visible .agent-companion-art{filter:none}
+@media(prefers-reduced-motion:reduce){.studio-agent-companion .agent-companion-avatar-button::before{transition:none!important}}
